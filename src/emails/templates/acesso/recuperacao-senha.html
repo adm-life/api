@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Recuperação de senha</title></head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Inter','Segoe UI',Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F5F9;padding:32px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" style="max-width:560px;background:#FFFFFF;border-radius:12px;overflow:hidden;border:1px solid #E2E8F0;">
+        <tr><td bgcolor="#1a56db" style="background:linear-gradient(135deg,#1a56db,#3b82f6);padding:24px 32px;">
+          <span style="color:#FFFFFF;font-size:20px;font-weight:800;letter-spacing:1px;">IVION</span>
+          <span style="color:rgba(255,255,255,0.8);font-size:12px;display:block;margin-top:2px;">Assistente clínico inteligente</span>
+        </td></tr>
+        <tr><td style="padding:32px;color:#0F172A;font-size:15px;line-height:24px;">
+          <p style="margin:0 0 16px;">Olá{{#if nome}}, {{nome}}{{/if}}!</p>
+          <p style="margin:0 0 8px;">Recebemos um pedido para redefinir a senha da sua conta <strong>{{email}}</strong>.</p>
+          <p style="margin:0;">Use o código abaixo para criar uma nova senha:</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px auto;">
+            <tr><td style="background:#F8FAFC;border:1px dashed #94A3B8;border-radius:8px;padding:14px 28px;font-family:'Courier New',monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#1a56db;">{{code}}</td></tr>
+          </table>
+          <p style="margin:0;text-align:center;color:#64748B;font-size:13px;">O código expira em 30 minutos e só pode ser usado uma vez.<br>Nunca compartilhe este código com ninguém.</p>
+          <p style="margin:24px 0 0;color:#64748B;font-size:13px;">Não pediu esta alteração? Ignore este email — sua senha continua ativa.</p>
+        </td></tr>
+        <tr><td style="padding:20px 32px;border-top:1px solid #F1F5F9;color:#94A3B8;font-size:12px;line-height:18px;">
+          IVION · ivion.com.br<br>Este é um email automático — não é necessário responder.
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
