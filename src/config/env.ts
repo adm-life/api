@@ -1,44 +1,44 @@
-import dotenv from 'dotenv';
-dotenv.config(); // Carrega o .env UMA única vez
+import dotenv from 'dotenv'
+
+dotenv.config()
+
+function bool(value: string | undefined, fallback = false): boolean {
+  if (value === undefined || value === '') return fallback
+  return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase())
+}
+
+const SMTP_PORT = Number(process.env['SMTP_PORT']) || 587
 
 export const env = {
   PORT: Number(process.env['PORT']) || 2222,
   ENVIRONMENT: process.env['ENVIRONMENT'] || 'DEVELOP',
   JWT_KEY: process.env['JWT_KEY'] || '',
+  JWT_EXPIRES_IN: process.env['JWT_EXPIRES_IN'] || '7d',
 
-  GROQ_API_KEY: process.env['GROQ_API_KEY'] || '',
-  OPENAI_API_KEY: process.env['OPENAI_API_KEY'] || '',
-  OPENROUTER_API_KEY: process.env['OPENROUTER_API_KEY'] || '',
-  TTS_PROVIDER: process.env['TTS_PROVIDER'] || '',
+  MONGO_URI: process.env['MONGO_URI'] || '',
+  MONGO_USER: process.env['MONGO_USER'] || '',
+  MONGO_PASSWORD: process.env['MONGO_PASSWORD'] || '',
+  MONGO_URL: process.env['MONGO_URL'] || '',
+  MONGO_ENVIRONMENT: process.env['MONGO_ENVIRONMENT'] || 'orbe',
 
-  BUNNY_ACCESSKEY: process.env['BUNNY_ACCESSKEY'] || '',
-  BUNNY_ZONE_STORAGE: process.env['BUNNY_ZONE_STORAGE'] || '',
-  BUNNY_STORAGE_NAME: process.env['BUNNY_STORAGE_NAME'] || '',
-  BUNNY_ENV: process.env['BUNNY_ENV'] || '',
+  APP_URL:
+    process.env['FRONT_URL'] || process.env['APP_URL'] || 'http://localhost:5173',
+  CORS_ORIGINS: process.env['CORS_ORIGINS'] || process.env['FRONT_URL'] || '',
 
-  STRIPE_WEBHOOK_SECRET: process.env['STRIPE_WEBHOOK_SECRET'] || '',
-  SK_STRIPE: process.env['SK_STRIPE'] || '',
-  PK_STRIPE: process.env['PK_STRIPE'] || '',
-
-  API_GEOLOCATION_PROVIDER: process.env['API_GEOLOCATION_PROVIDER'] || '',
-  API_GEOLOCATION_KEY: process.env['API_GEOLOCATION_KEY'] || '',
+  EMAIL_PROVIDER: (process.env['EMAIL_PROVIDER'] || '').toLowerCase(),
+  RESEND_API_KEY: process.env['RESEND_API_KEY'] || '',
+  EMAIL_FROM: process.env['EMAIL_FROM'] || 'OrbeSaldo <no-reply@orbesaldo.app>',
 
   SMTP_HOST: process.env['SMTP_HOST'] || '',
-  SMTP_PORT: process.env['SMTP_PORT'] || '',
+  SMTP_PORT,
   SMTP_USERNAME: process.env['SMTP_USERNAME'] || '',
   SMTP_PASSWORD: process.env['SMTP_PASSWORD'] || '',
+  SMTP_FROM: process.env['SMTP_FROM'] || process.env['EMAIL_FROM'] || 'OrbeSaldo <no-reply@orbesaldo.app>',
+  SMTP_SECURE: bool(process.env['SMTP_SECURE'], SMTP_PORT === 465),
+}
 
-  // Provedor de envio de email: 'resend' (API HTTPS) | 'smtp' (nodemailer).
-  // Vazio = automático (resend se RESEND_API_KEY existir, senão smtp).
-  EMAIL_PROVIDER: process.env['EMAIL_PROVIDER'] || '',
-  RESEND_API_KEY: process.env['RESEND_API_KEY'] || '',
+export const isProduction = env.ENVIRONMENT === 'PRODUCTION'
 
-  MONGO_URL: process.env['MONGO_URL'] || '',
-  MONGO_PASSWORD: process.env['MONGO_PASSWORD'] || '',
-  MONGO_ENVIRONMENT: process.env['MONGO_ENVIRONMENT'] || '',
-  MONGO_USER: process.env['MONGO_USER'] || '',
-
-  // Link padrão do teste fechado no Google Play (email de convite do beta).
-  // Pode ser sobrescrito por request no PATCH /lids/:lidId/status.
-  BETA_INVITE_LINK: process.env['BETA_INVITE_LINK'] || '',
-};
+if (isProduction && !env.JWT_KEY) {
+  throw new Error('JWT_KEY é obrigatório quando ENVIRONMENT=PRODUCTION')
+}

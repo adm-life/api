@@ -1,73 +1,67 @@
-import './config/env.js';
-import express from 'express';
-import type { Request, Response } from 'express';
-import http from 'http';
-import cors from 'cors';
-import fileUpload from 'express-fileupload';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { corsOriginCallback } from './config/cors.ts';
+import './config/env.ts'
+import express from 'express'
+import type { ErrorRequestHandler, Request, Response } from 'express'
+import cors from 'cors'
+import { corsOriginCallback } from './config/cors.ts'
+import { env } from './config/env.ts'
+import { connectDB } from './providers/mongoose.ts'
+import router from './router.ts'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+const app = express()
 
-import { connectDB } from './providers/mongoose.ts';
-import SocketServer from './providers/socket.ts';
-import defaultRouter from "./defaultRouter.ts"
-import { startGiftExpirationCron } from './helpers/cronGiftExpiration.ts'
-import { startRecurringTransactionsCron } from './helpers/cronRecurringTransactions.ts'
-import { startFlowWorker } from './modules/directflow/worker.ts'
+app.disable('x-powered-by')
+app.use(cors({ origin: corsOriginCallback }))
+app.use(express.json({ limit: '2mb' }))
 
-const PORT = process.env['PORT'] || 3333;
+// Garante a conexão (inclusive em ambiente serverless, onde cada invocação é nova).
+app.use(async (_req, _res, next) => {
+  try {
+    await connectDB()
+    next()
+  } catch (error) {
+    next(error)
+  }
+})
 
-const app = express();
+app.use('/api/v1', router)
 
-// CORS restrito às origens dos frontends (web/app). Apps nativos não enviam
-// Origin e não são afetados. Ver src/config/cors.ts para a allowlist.
-app.use(cors({ origin: corsOriginCallback }));
-app.use(fileUpload());
+app.get('/health', (_req: Request, res: Response) => {
+  res.json({ success: true, data: { status: 'ok' } })
+})
 
-//WEBHOOK - deve vir ANTES do express.raw() para manter o body como Buffer
-import WebhookStripe from "./webhooks/stripe.ts"
-app.post('/api/v1/webhookstripe',
-  express.raw({ type: 'application/json' }),
-  WebhookStripe.init)
+app.use((_req: Request, res: Response) => {
+  res.status(404).json({ success: false, message: 'Rota não encontrada.' })
+})
 
-// DirectFlow — webhooks da Meta (corpo bruto para validar X-Hub-Signature-256)
-import MetaWebhook from './modules/directflow/webhookHandler.ts'
-import directflowRouter from './modules/directflow/router.ts'
-app.get('/webhooks/meta/instagram', MetaWebhook.verify)
-app.post('/webhooks/meta/instagram',
-  express.raw({ type: 'application/json' }),
-  MetaWebhook.handle)
+const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
+  if (error instanceof SyntaxError) {
+    res.status(400).json({ success: false, message: 'JSON inválido.' })
+    return
+  }
 
-app.use(express.json());
+  if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
+    res.status(409).json({ success: false, message: 'Registro duplicado.' })
+    return
+  }
 
-app.use('/api/v1/df', directflowRouter)
+  console.error(error)
+  res.status(500).json({ success: false, message: 'Erro interno no servidor.' })
+}
 
-// Servir arquivo de teste
-app.get('/test-chat', (_req: Request, res: Response) => {
-  res.sendFile(path.join(__dirname, '..', 'test-chat.html'));
-});
+app.use(errorHandler)
 
-app.use('/api/v1', defaultRouter);
+const isServerless = Boolean(process.env['VERCEL'])
 
-app.use('/api/v1/healt', ((_req: Request, res: Response) => {
-  console.log("Server funcionando normalmente")
-  return res.status(200).json({ msg: "Server funcionando normalmente" });
-}));
-
-const server = http.createServer(app);
-new SocketServer(server);
-
-connectDB().then(() => {
-  startGiftExpirationCron()
-  startRecurringTransactionsCron()
-  startFlowWorker()
-  server.listen(PORT, () => {
-    console.log(`🚀 Server running on port ${PORT}`);
-    console.log(`💬 Teste chat: http://localhost:${PORT}/test-chat`);
-  });
-});
+if (!isServerless) {
+  connectDB()
+    .then(() => {
+      app.listen(env.PORT, () => {
+        console.log(`🚀 OrbeSaldo API em http://localhost:${env.PORT}/api/v1`)
+      })
+    })
+    .catch(() => {
+      process.exit(1)
+    })
+}
 
 export default app

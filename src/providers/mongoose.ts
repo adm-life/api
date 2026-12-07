@@ -1,28 +1,36 @@
 import mongoose from 'mongoose'
+import { env } from '../config/env.ts'
 
-const MONGO_USER = process.env['MONGO_USER']
-const MONGO_PASSWORD = process.env['MONGO_PASSWORD']
-const MONGO_URL = process.env['MONGO_URL']
-const MONGO_ENVIRONMENT = process.env['MONGO_ENVIRONMENT']
+function buildUri(): string {
+  if (env.MONGO_URI) return env.MONGO_URI
 
-if (!MONGO_USER || !MONGO_PASSWORD) {
-  throw new Error(
-    'Missing MongoDB env vars. Required: MONGO_USER, MONGO_PASSWORD, MONGO_URL',
-  )
-}
-
-const MONGO_URI = `mongodb+srv://${MONGO_USER}:${MONGO_PASSWORD}@${MONGO_URL}/${MONGO_ENVIRONMENT || 'dev'}?appName=Cluster0`
-
-const connectDB = async () => {
-  try {
-    await mongoose.connect(MONGO_URI)
-    console.log('✅ MongoDB Atlas connected successfully')
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.error('❌ MongoDB Atlas connection error:', message)
-    process.exit(1)
+  if (!env.MONGO_USER || !env.MONGO_PASSWORD || !env.MONGO_URL) {
+    throw new Error(
+      'MongoDB não configurado. Defina MONGO_URI (ex.: mongodb://localhost:27017/orbesaldo) ' +
+        'ou MONGO_USER, MONGO_PASSWORD e MONGO_URL.',
+    )
   }
+
+  return `mongodb+srv://${env.MONGO_USER}:${env.MONGO_PASSWORD}@${env.MONGO_URL}/${env.MONGO_ENVIRONMENT}?appName=Cluster0`
 }
 
-export { mongoose, connectDB }
+let connection: Promise<typeof mongoose> | null = null
+
+export async function connectDB(): Promise<typeof mongoose> {
+  if (!connection) {
+    const connecting = mongoose.connect(buildUri())
+    connection = connecting
+    connecting
+      .then(() => console.log('✅ MongoDB conectado'))
+      .catch((error: unknown) => {
+        connection = null
+        const message = error instanceof Error ? error.message : String(error)
+        console.error('❌ Falha ao conectar no MongoDB:', message)
+      })
+  }
+
+  return connection
+}
+
+export { mongoose }
 export default mongoose

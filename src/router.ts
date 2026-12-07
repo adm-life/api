@@ -1,0 +1,28 @@
+import express from 'express'
+import AuthRouter from './modules/auth/authRouter.ts'
+import UserRouter from './modules/users/userRouter.ts'
+import CategoryRouter from './modules/categories/categoryRouter.ts'
+import TransactionRouter from './modules/transactions/transactionRouter.ts'
+import BudgetRouter from './modules/budgets/budgetRouter.ts'
+import GoalRouter from './modules/goals/goalRouter.ts'
+import ProjectRouter from './modules/projects/projectRouter.ts'
+import LibraryRouter from './modules/library/libraryRouter.ts'
+import IntegrationRouter from './modules/integrations/integrationRouter.ts'
+
+const router = express.Router()
+
+router.get('/health', (_req, res) => {
+  res.json({ success: true, data: { status: 'ok', service: 'OrbeSaldo API' } })
+})
+
+router.use('/auth', AuthRouter)
+router.use('/users', UserRouter)
+router.use('/categories', CategoryRouter)
+router.use('/transactions', TransactionRouter)
+router.use('/budgets', BudgetRouter)
+router.use('/goals', GoalRouter)
+router.use('/projects', ProjectRouter)
+router.use('/library', LibraryRouter)
+router.use('/integrations', IntegrationRouter)
+
+export default router

@@ -1,32 +1,15 @@
 import express from 'express'
-const router = express.Router()
-import type { Request, Response } from 'express';
 import UserController from './userController.ts'
-import { authMiddleware, requireLevel } from '../../middleware/auth.middleware.ts'
+import { authMiddleware } from '../../middleware/auth.middleware.ts'
+import { asyncHandler } from '../../helpers/http.ts'
 
-router.post('/register', UserController.register)
-router.post('/login', UserController.login)
-router.post('/refresh', UserController.refresh)
-router.post('/logout', UserController.logout)
-router.post('/forgot-password', UserController.forgotPassword)
-router.post('/reset-password', UserController.resetPassword)
+const router = express.Router()
 
-router.get('/me', authMiddleware, UserController.getMe)
-router.put('/me', authMiddleware, UserController.updateMe)
-router.delete('/me', authMiddleware, UserController.deleteMe)
-router.put('/me/password', authMiddleware, UserController.updatePasswordMe)
+router.use(authMiddleware)
 
-router.get('/', authMiddleware, requireLevel('admin'), UserController.getAll)
-router.get('/:email', authMiddleware, requireLevel('admin'), UserController.getByEmail)
-router.put('/:email', authMiddleware, requireLevel('admin'), UserController.update)
-router.put('/:email/password', authMiddleware, requireLevel('admin'), UserController.updatePassword)
-router.delete('/:email', authMiddleware, requireLevel('admin'), UserController.delete)
-
-router.put('/:userId/status', authMiddleware, requireLevel('admin'), UserController.updateStatus)
-router.put('/:userId/payment-status', authMiddleware, requireLevel('admin'), UserController.updatePaymentStatus)
-
-router.post('/teste', async (_req: Request, res: Response) => {
-  return res.status(200).json({ msg: "Rota USER funcionando normalmente" });
-});
+router.get('/me', asyncHandler(UserController.me))
+router.put('/me', asyncHandler(UserController.updateMe))
+router.put('/me/password', asyncHandler(UserController.updatePassword))
+router.delete('/me', asyncHandler(UserController.deleteMe))
 
 export default router
