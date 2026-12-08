@@ -1,8 +1,8 @@
 {
-  "name": "orbesaldo.api",
+  "name": "kalisto.api",
   "version": "1.0.0",
   "private": true,
-  "description": "API enxuta do OrbeSaldo — autenticação, dados financeiros brutos e curadoria de conteúdo.",
+  "description": "API enxuta do Kalisto — autenticação, dados financeiros brutos e curadoria de conteúdo.",
   "type": "module",
   "main": "src/server.ts",
   "scripts": {

@@ -27,7 +27,7 @@ function getTransport() {
 function resetPasswordHtml(name: string, url: string): string {
   return `
   <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px;color:#0f172a">
-    <div style="font-size:20px;font-weight:700;color:#0e7c66;margin-bottom:24px">OrbeSaldo</div>
+    <div style="font-size:20px;font-weight:700;color:#0e7c66;margin-bottom:24px">Kalisto</div>
     <h1 style="font-size:22px;margin:0 0 12px">Redefinir sua senha</h1>
     <p style="font-size:14px;line-height:1.6;color:#475569">
       Olá, ${name}. Recebemos um pedido para redefinir a senha da sua conta.
@@ -65,7 +65,7 @@ export async function sendPasswordResetEmail(
   name: string,
   resetUrl: string,
 ): Promise<{ delivered: boolean }> {
-  const subject = 'Redefinição de senha — OrbeSaldo'
+  const subject = 'Redefinição de senha — Kalisto'
   const html = resetPasswordHtml(name, resetUrl)
 
   if (hasResend()) {

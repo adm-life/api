@@ -46,17 +46,12 @@ export default class UserController {
     const userId = authUserId(req)
     if (!userId) return sendError(res, 401, 'Sessão inválida.')
 
-    const currentPassword = str(req.body['currentPassword'])
     const newPassword = str(req.body['newPassword'])
 
     if (newPassword.length < 8) return sendError(res, 400, 'A nova senha deve ter pelo menos 8 caracteres.')
 
     const found = await tb_users.findOne({ id: userId }).lean()
     if (!found) return sendError(res, 404, 'Usuário não encontrado.')
-
-    const user = found as unknown as UserRecord
-    const matches = await bcrypt.compare(currentPassword, user.passwordHash)
-    if (!matches) return sendError(res, 400, 'Senha atual incorreta.')
 
     const passwordHash = await bcrypt.hash(newPassword, 10)
     await tb_users.updateOne({ id: userId }, { $set: { passwordHash } })

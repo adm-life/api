@@ -12,7 +12,7 @@ import IntegrationRouter from './modules/integrations/integrationRouter.ts'
 const router = express.Router()
 
 router.get('/health', (_req, res) => {
-  res.json({ success: true, data: { status: 'ok', service: 'OrbeSaldo API' } })
+  res.json({ success: true, data: { status: 'ok', service: 'Kalisto API' } })
 })
 
 router.use('/auth', AuthRouter)

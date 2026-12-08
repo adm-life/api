@@ -27,13 +27,13 @@ export const env = {
 
   EMAIL_PROVIDER: (process.env['EMAIL_PROVIDER'] || '').toLowerCase(),
   RESEND_API_KEY: process.env['RESEND_API_KEY'] || '',
-  EMAIL_FROM: process.env['EMAIL_FROM'] || 'OrbeSaldo <no-reply@orbesaldo.app>',
+  EMAIL_FROM: process.env['EMAIL_FROM'] || 'Kalisto <no-reply@kalisto.com.br>',
 
   SMTP_HOST: process.env['SMTP_HOST'] || '',
   SMTP_PORT,
   SMTP_USERNAME: process.env['SMTP_USERNAME'] || '',
   SMTP_PASSWORD: process.env['SMTP_PASSWORD'] || '',
-  SMTP_FROM: process.env['SMTP_FROM'] || process.env['EMAIL_FROM'] || 'OrbeSaldo <no-reply@orbesaldo.app>',
+  SMTP_FROM: process.env['SMTP_FROM'] || process.env['EMAIL_FROM'] || 'Kalisto <no-reply@kalisto.com.br>',
   SMTP_SECURE: bool(process.env['SMTP_SECURE'], SMTP_PORT === 465),
 }
 

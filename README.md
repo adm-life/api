@@ -1,6 +1,6 @@
-# OrbeSaldo — API
+# Kalisto — API
 
-API enxuta do **OrbeSaldo**: autenticação, dados financeiros brutos e curadoria de conteúdo.
+API enxuta do **Kalisto**: autenticação, dados financeiros brutos e curadoria de conteúdo.
 Todos os cálculos (saldo, gráficos, simulações, projeções, 50-30-20, exportações) acontecem no
 navegador. A API não guarda arquivos e não processa extratos.
 
@@ -35,7 +35,7 @@ npm run dev
 | `CORS_ORIGINS` | Origens extras separadas por vírgula |
 | `EMAIL_PROVIDER` | `resend` para usar a API do Resend |
 | `RESEND_API_KEY` | Chave do Resend |
-| `EMAIL_FROM` | Remetente verificado (ex.: `OrbeSaldo <no-reply@seudominio.com>`) |
+| `EMAIL_FROM` | Remetente verificado (ex.: `Kalisto <no-reply@seudominio.com>`) |
 | `SMTP_*` | Alternativa ao Resend (host, porta, usuário, senha, remetente) |
 
 Sem provedor de e-mail configurado em desenvolvimento, o endpoint de recuperação devolve o

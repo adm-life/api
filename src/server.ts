@@ -45,7 +45,7 @@ const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   }
 
   console.error(error)
-  res.status(500).json({ success: false, message: 'Erro interno no servidor.' })
+  res.status(500).json({ success: false, message: 'Tivemos um problema momentâneo. Tente novamente em instantes.' })
 }
 
 app.use(errorHandler)
@@ -56,7 +56,7 @@ if (!isServerless) {
   connectDB()
     .then(() => {
       app.listen(env.PORT, () => {
-        console.log(`🚀 OrbeSaldo API em http://localhost:${env.PORT}/api/v1`)
+        console.log(`🚀 Kalisto API em http://localhost:${env.PORT}/api/v1`)
       })
     })
     .catch(() => {
