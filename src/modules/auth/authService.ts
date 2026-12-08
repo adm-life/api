@@ -11,6 +11,7 @@ export interface PublicUser {
   name: string
   email: string
   role: 'user' | 'admin'
+  plan: string
 }
 
 interface UserRecord {
@@ -49,8 +50,15 @@ export function toPublicUser(user: {
   name: string
   email: string
   role: 'user' | 'admin'
+  plan?: string
 }): PublicUser {
-  return { id: user.id, name: user.name, email: user.email, role: user.role }
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    plan: user.plan ?? 'free',
+  }
 }
 
 function signToken(user: UserRecord): string {
@@ -94,6 +102,7 @@ export default class AuthService {
       email,
       passwordHash,
       role: userCount === 0 ? 'admin' : 'user',
+      plan: 'free',
     })
 
     const user = created.toObject() as unknown as UserRecord

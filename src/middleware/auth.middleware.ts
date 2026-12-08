@@ -37,6 +37,22 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
   }
 }
 
+export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+  const token = readToken(req)
+  if (!token) {
+    next()
+    return
+  }
+
+  try {
+    const payload = jwt.verify(token, env.JWT_KEY) as TokenPayload
+    req.auth = { sub: payload.sub, role: payload.role }
+  } catch {
+    // Token inválido é tratado como visitante; rotas protegidas usam authMiddleware.
+  }
+  next()
+}
+
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   if (req.auth?.role !== 'admin') {
     sendError(res, 403, 'Acesso restrito a administradores.')

@@ -80,7 +80,7 @@ Base: `/api/v1`
 | POST | `/auth/reset-password` | Redefine a senha |
 | GET | `/users/me` | Perfil autenticado |
 | PUT | `/users/me` | Atualiza nome |
-| PUT | `/users/me/password` | Troca a senha |
+| PUT | `/users/me/password` | Troca a senha (só a nova: a sessão já autentica) |
 | DELETE | `/users/me` | Remove a conta e os dados financeiros |
 | GET/POST | `/categories` | Lista/cria categorias (com grupo 50-30-20) |
 | PUT/DELETE | `/categories/:categoryId` | Atualiza/remove (bloqueia se estiver em uso) |
@@ -100,6 +100,16 @@ Base: `/api/v1`
 | POST/PUT/DELETE | `/library/books[/:bookId]` | Requer `admin` |
 | GET | `/library/videos` | Público |
 | POST/PUT/DELETE | `/library/videos[/:videoId]` | Requer `admin` |
+| GET | `/catalog/plans` | Planos ativos (`free`, `plus`, `pro`) |
+| GET | `/catalog/products` | Catálogo da loja; `owned`/`accessUrl` apenas para quem comprou |
+| GET | `/catalog/products/:slug` | Detalhe do serviço |
+| POST/PUT/DELETE | `/catalog/products[/:productId]` | Requer `admin` (serviços com pedidos são desativados, não apagados) |
+| GET/POST | `/orders` | Pedidos do próprio usuário e criação de pedido |
+| PATCH | `/orders/:orderId/cancel` | Cancela pedido pendente |
+| GET | `/orders/admin/all?status=` | Requer `admin`: todos os pedidos com nome/e-mail |
+| PATCH | `/orders/:orderId/status` | Requer `admin`: `pending`, `paid`, `canceled`, `refunded` |
+| GET | `/users` | Requer `admin`: lista de contas com plano |
+| PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano (`free`, `plus`, `pro`, …) |
 | GET | `/integrations/selic` | SGS 432 (BCB) |
 | GET | `/integrations/cdi` | SGS 4389 (BCB) |
 | GET | `/integrations/ipca` | SGS 433 (BCB), últimos 12 meses |
@@ -114,11 +124,12 @@ Integrações usam cache em memória para não sobrecarregar as fontes públicas
 src/
   config/          env, CORS
   domain/schemas/  tb_users, tb_categories, tb_transactions, tb_budgets,
-                   tb_goals, tb_projects, tb_tasks, tb_books, tb_videos
+                   tb_goals, tb_projects, tb_tasks, tb_books, tb_videos,
+                   tb_plans, tb_products, tb_orders
   helpers/         http (respostas, validação), email (Resend/SMTP)
   middleware/      autenticação JWT e requireAdmin
   modules/         auth, users, categories, transactions, budgets, goals,
-                   projects, library, integrations
+                   projects, library, catalog, orders, integrations
   providers/       conexão Mongoose
   router.ts        monta /api/v1
   server.ts        app Express + listen local

@@ -7,6 +7,8 @@ import BudgetRouter from './modules/budgets/budgetRouter.ts'
 import GoalRouter from './modules/goals/goalRouter.ts'
 import ProjectRouter from './modules/projects/projectRouter.ts'
 import LibraryRouter from './modules/library/libraryRouter.ts'
+import CatalogRouter from './modules/catalog/catalogRouter.ts'
+import OrderRouter from './modules/orders/orderRouter.ts'
 import IntegrationRouter from './modules/integrations/integrationRouter.ts'
 
 const router = express.Router()
@@ -23,6 +25,8 @@ router.use('/budgets', BudgetRouter)
 router.use('/goals', GoalRouter)
 router.use('/projects', ProjectRouter)
 router.use('/library', LibraryRouter)
+router.use('/catalog', CatalogRouter)
+router.use('/orders', OrderRouter)
 router.use('/integrations', IntegrationRouter)
 
 export default router

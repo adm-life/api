@@ -7,6 +7,7 @@ import tb_budgets from '../../domain/schemas/tb_budgets.ts'
 import tb_goals from '../../domain/schemas/tb_goals.ts'
 import tb_projects from '../../domain/schemas/tb_projects.ts'
 import tb_tasks from '../../domain/schemas/tb_tasks.ts'
+import tb_orders from '../../domain/schemas/tb_orders.ts'
 import { authUserId, sendData, sendError, str } from '../../helpers/http.ts'
 import { toPublicUser } from '../auth/authService.ts'
 
@@ -16,6 +17,7 @@ interface UserRecord {
   email: string
   passwordHash: string
   role: 'user' | 'admin'
+  plan?: string
 }
 
 export default class UserController {
@@ -70,9 +72,40 @@ export default class UserController {
       tb_tasks.deleteMany({ userId }),
       tb_projects.deleteMany({ userId }),
       tb_categories.deleteMany({ userId }),
+      tb_orders.deleteMany({ userId }),
     ])
     await tb_users.deleteOne({ id: userId })
 
     return sendData(res, { message: 'Conta removida.' })
+  }
+
+  static async listAll(_req: Request, res: Response): Promise<Response> {
+    const users = await tb_users.find().sort({ createdAt: -1 }).limit(500).lean()
+
+    return sendData(
+      res,
+      users.map((user) => ({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        plan: user.plan ?? 'free',
+        createdAt: user.createdAt,
+      })),
+    )
+  }
+
+  static async setPlan(req: Request, res: Response): Promise<Response> {
+    const userId = str(req.params['userId'])
+    const plan = str(req.body['plan']).toLowerCase()
+
+    if (!/^[a-z0-9_-]{2,24}$/.test(plan)) return sendError(res, 400, 'Informe um plano válido.')
+
+    const updated = await tb_users
+      .findOneAndUpdate({ id: userId }, { $set: { plan } }, { new: true })
+      .lean()
+
+    if (!updated) return sendError(res, 404, 'Usuário não encontrado.')
+    return sendData(res, toPublicUser(updated as unknown as UserRecord))
   }
 }

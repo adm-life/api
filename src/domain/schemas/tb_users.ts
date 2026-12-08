@@ -8,6 +8,7 @@ export interface IUser {
   email: string
   passwordHash: string
   role: 'user' | 'admin'
+  plan: string
   resetTokenHash: string | null
   resetTokenExpires: Date | null
   createdAt: Date
@@ -23,6 +24,7 @@ const tb_users = mongoose.model<IUser>(
       email: { type: String, required: true, unique: true, lowercase: true, trim: true },
       passwordHash: { type: String, required: true },
       role: { type: String, enum: ['user', 'admin'], default: 'user' },
+      plan: { type: String, default: 'free', lowercase: true, trim: true, index: true },
       resetTokenHash: { type: String, default: null },
       resetTokenExpires: { type: Date, default: null },
     },
