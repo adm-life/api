@@ -12,6 +12,7 @@ import OrderRouter from './modules/orders/orderRouter.ts'
 import IntegrationRouter from './modules/integrations/integrationRouter.ts'
 import ExportRouter from './modules/export/exportRouter.ts'
 import PaymentWebhookRouter from './modules/webhooks/paymentWebhookRouter.ts'
+import PlanRouter from './modules/plans/planRouter.ts'
 
 const router = express.Router()
 
@@ -30,6 +31,7 @@ router.use('/library', LibraryRouter)
 router.use('/catalog', CatalogRouter)
 router.use('/orders', OrderRouter)
 router.use('/integrations', IntegrationRouter)
+router.use('/plan', PlanRouter)
 router.use('/export', ExportRouter)
 router.use('/webhooks/payments', PaymentWebhookRouter)
 

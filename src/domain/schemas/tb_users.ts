@@ -8,6 +8,7 @@ export interface IUser {
   email: string
   passwordHash: string
   role: 'user' | 'admin'
+  status: 'active' | 'disabled'
   plan: string
   /** true quando o plano foi concedido à mão pelo admin (não expira por assinatura). */
   manualAccess: boolean
@@ -28,6 +29,7 @@ const tb_users = mongoose.model<IUser>(
       email: { type: String, required: true, unique: true, lowercase: true, trim: true },
       passwordHash: { type: String, required: true },
       role: { type: String, enum: ['user', 'admin'], default: 'user' },
+      status: { type: String, enum: ['active', 'disabled'], default: 'active', index: true },
       plan: { type: String, default: 'free', lowercase: true, trim: true, index: true },
       manualAccess: { type: Boolean, default: false },
       planSource: {

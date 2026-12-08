@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express'
 import crypto from 'node:crypto'
 import tb_users from '../../domain/schemas/tb_users.ts'
+import tb_plans from '../../domain/schemas/tb_plans.ts'
 import tb_subscriptions from '../../domain/schemas/tb_subscriptions.ts'
 import tb_webhookEvents from '../../domain/schemas/tb_webhookEvents.ts'
 import { env, isProduction } from '../../config/env.ts'
 import { optStr, sendData, sendError, str } from '../../helpers/http.ts'
-import { isPaidPlan, normalizePlanCode } from '../../constants/planAccess.ts'
+import { normalizePlanCode } from '../../constants/planAccess.ts'
 import type { SubscriptionStatus } from '../../domain/schemas/tb_subscriptions.ts'
 
 function secretMatches(provided: string): boolean {
@@ -160,7 +161,9 @@ async function applyEvent(input: {
 
   if (isActivation) {
     const plan = normalizePlanCode(str(body['plan']) || (existing?.planType ?? ''))
-    if (!isPaidPlan(plan)) throw new Error('Informe um plano pago (basic ou pro) no webhook.')
+    if (plan === 'free') throw new Error('O webhook não pode ativar o plano free.')
+    const planDoc = await tb_plans.findOne({ code: plan }).lean()
+    if (!planDoc) throw new Error(`Plano "${plan}" não cadastrado no Kalisto.`)
 
     const statusRaw = str(body['status']) || 'active'
     const status: SubscriptionStatus = (

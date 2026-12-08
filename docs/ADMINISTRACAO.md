@@ -1,0 +1,307 @@
+# Administração, planos e controle de acesso — Kalisto
+
+Documento de arquitetura do ambiente administrativo, do catálogo de planos, dos recursos
+liberados por plano e do controle de usuários. Vale para a API (`API/`) e para o front (`FRONT/`).
+
+## 1. Princípios
+
+- **O plano é a fonte da verdade.** O acesso é resolvido no banco (`tb_users.plan` +
+  `tb_plans.resources`), nunca a partir de dados do JWT ou do `localStorage`.
+- **Defesa em duas camadas.** O front esconde/desabilita e mostra a tela de upgrade; a API
+  revalida o recurso em cada rota protegida. Chamar a API direto não contorna o plano.
+- **Admin não fica preso ao próprio plano.** Rotas de gestão usam os mesmos middlewares, mas
+  administradores passam nas verificações de recurso. A exportação é a exceção: continua exigindo
+  `exportData` no plano, para respeitar a regra de produto.
+- **Cálculos e arquivos no navegador.** PDF/CSV/Excel são gerados no cliente. A API só entrega
+  dados brutos e verifica se o usuário pode exportar.
+
+## 2. Modelo de dados
+
+### 2.1 `tb_users`
+
+| Campo | Tipo | Observação |
+| --- | --- | --- |
+| `id` | string (uuid) | id interno |
+| `name` | string | nome |
+| `email` | string | único, minúsculo |
+| `passwordHash` | string | bcrypt |
+| `role` | `user` \| `admin` | admin só como permissão interna |
+| `status` | `active` \| `disabled` | desativado não loga e o token antigo é recusado |
+| `plan` | string | código do plano (`free`, `basic`, `pro` ou plano customizado) |
+| `manualAccess` | boolean | liberação manual do admin; sobrevive a assinatura vencida |
+| `planSource` | `default` \| `admin` \| `webhook` | origem da última mudança |
+| `planUpdatedAt` | Date \| null | auditoria simples |
+| `resetTokenHash`, `resetTokenExpires` | — | recuperação de senha |
+
+`plus` é o nome antigo do Basic. A migração troca usuários e planos para `basic`; o código
+`normalizePlanCode()` também trata `plus` em qualquer leitura.
+
+### 2.2 `tb_plans`
+
+| Campo | Tipo | Observação |
+| --- | --- | --- |
+| `id` | string (uuid) | |
+| `code` | string | slug único; é o valor salvo em `user.plan` |
+| `name` | string | rótulo exibido |
+| `tagline` | string | descrição curta |
+| `priceMonthly` | number | 0 = grátis |
+| `features` | string[] | benefícios exibidos na tela de planos |
+| `resources` | objeto de booleanos | catálogo abaixo |
+| `highlight` | boolean | “Recomendado” |
+| `position` | number | ordenação |
+| `active` | boolean | plano vendido/exibido; inativo continua valendo para quem já está nele |
+
+### 2.3 Catálogo de recursos (`PLAN_RESOURCE_LABELS`)
+
+| Chave | Rótulo | Free padrão | Basic/Pro padrão |
+| --- | --- | --- | --- |
+| `transactions` | Lançamentos | ✅ | ✅ |
+| `budgets` | Orçamentos | ✅ | ✅ |
+| `goals` | Metas | ✅ | ✅ |
+| `projects` | Projetos e tarefas | ✅ | ✅ |
+| `simulators` | Simuladores | ✅ | ✅ |
+| `projections` | Projeções | ✅ | ✅ |
+| `library` | Biblioteca | ✅ | ✅ |
+| `videos` | Vídeos | ✅ | ✅ |
+| `store` | Loja de serviços | ✅ | ✅ |
+| `exportData` | Exportação de dados | ❌ | ✅ |
+
+Os padrões são apenas o ponto de partida: o admin pode ligar/desligar qualquer recurso em
+qualquer plano. Planos novos herdam os padrões do código; o admin ajusta no painel.
+
+### 2.4 `tb_subscriptions`
+
+| Campo | Observação |
+| --- | --- |
+| `userId` | dono da assinatura |
+| `provider` | `perfectpay`, `cakto`, `stripe`, `test`… |
+| `externalSubscriptionId` | id no provedor; índice único parcial |
+| `planType` | código do plano (`basic`, `pro`, custom) |
+| `status` | `active`, `trialing`, `canceled`, `past_due`, `unpaid`, `incomplete` |
+| `currentPeriodStart` / `currentPeriodEnd` | período pago |
+| `cancelAtPeriodEnd` | cancelou, mas mantém até o fim |
+| `lastEventAt` | recência do último evento aplicado |
+
+`getPlanAccess()` considera a assinatura mais recente. Assinatura ativa/trial/past_due com
+período válido (tolerância de 24h) libera os recursos. Cancelada com `cancelAtPeriodEnd` libera
+até o fim do período. Vencida corta todos os recursos do plano pago, exceto se `manualAccess=true`.
+
+### 2.5 `tb_webhookEvents`
+
+| Campo | Observação |
+| --- | --- |
+| `provider` | provedor do webhook |
+| `providerEventId` | id do evento no provedor |
+| `type` | tipo normalizado |
+| `payload` | payload normalizado (sem segredo) |
+| `processedAt` | null = ainda não aplicado; permite retry |
+
+Índice único `(provider, providerEventId)`. Reentrega do mesmo evento processado responde
+`{ duplicate: true }`; evento registrado mas não processado é reprocessado.
+
+## 3. Fluxo de acesso
+
+### API
+
+1. `authMiddleware` valida o JWT, busca o usuário no banco e recusa:
+   - token inválido/expirado → 401;
+   - usuário inexistente → 401;
+   - `status = disabled` → 403 “Conta desativada”.
+   O `role` usado nas permissões vem do banco, não do token.
+2. `getPlanAccess(userId)` resolve:
+   - plano normalizado (`plus` → `basic`);
+   - `resources` do plano, preenchendo chaves ausentes com os padrões;
+   - assinatura mais recente e validade;
+   - `manualAccess`.
+3. `requirePlanResource(resource)` bloqueia com 403 quando o recurso está `false`.
+   - `allowAdmin` é `true` por padrão; a exportação usa `false`.
+4. Rotas protegidas:
+   - `/transactions` → `transactions`
+   - `/budgets` → `budgets`
+   - `/goals` → `goals`
+   - `/projects` → `projects`
+   - `/library/books` → `library`
+   - `/library/videos` → `videos`
+   - `/catalog/products*` e criação/cancelamento de pedidos → `store`
+   - `/export/all` → `exportData`
+   - `/plan/access` e `/plan/resources` são informativos.
+
+### Front
+
+- `usePlanAccess()` busca `GET /plan/access` (cache de 60s).
+- `AppShell` mostra um cadeado nos itens de menu com recurso bloqueado.
+- `RequirePlanResource` envolve as rotas e mostra `PlanUpgradeGate` quando o recurso é `false`.
+  Enquanto o acesso carrega, não bloqueia (evita piscar); a API continua validando.
+- `Admin` usa `GET /plan/resources` para montar os switches de recursos do plano.
+
+## 4. Endpoints
+
+### Planos
+
+| Método | Rota | Acesso |
+| --- | --- | --- |
+| GET | `/catalog/plans` | público (ativos); `?all=1` + admin inclui inativos |
+| POST | `/catalog/plans` | admin |
+| PUT | `/catalog/plans/:planId` | admin (nome, preço, features, resources, ativo, posição) |
+| DELETE | `/catalog/plans/:planId` | admin; com usuários = arquiva (`active:false`), sem usuários = exclui |
+| GET | `/plan/resources` | público (rótulos) |
+| GET | `/plan/access` | autenticado (plano + recursos efetivos) |
+
+`DELETE` nunca exclui o plano `free`. O código do plano não muda após a criação.
+
+### Usuários (admin)
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| GET | `/users` | lista com `status`, `plan`, `role`, `createdAt` |
+| POST | `/users` | cria conta (nome, e-mail, senha, plano, status) e categorias padrão |
+| PUT | `/users/:userId` | atualiza nome, e-mail, senha (opcional), plano e status |
+| PATCH | `/users/:userId/plan` | troca só o plano |
+| PATCH | `/users/:userId/status` | ativa/desativa |
+| GET | `/users/me` | perfil autenticado |
+| PUT | `/users/me` | próprio nome |
+| PUT | `/users/me/password` | própria senha |
+| DELETE | `/users/me` | exclui a própria conta e os dados |
+
+Regras: e-mail único; senha mínima de 8; admin não desativa a própria conta; conta desativada
+não loga e perde acesso imediato mesmo com token antigo.
+
+### Exportação
+
+| Método | Rota | Acesso |
+| --- | --- | --- |
+| GET | `/export/capabilities` | autenticado; retorna `canExport`, `resources`, plano e assinatura |
+| GET | `/export/all` | `exportData` (sem bypass de admin); retorna todos os dados do usuário |
+
+### Webhook
+
+`POST /webhooks/payments/:provider`
+
+- Autenticação por `x-webhook-secret` (ou `secret` no corpo) comparado em tempo constante.
+- Em produção, sem `PAYMENT_WEBHOOK_SECRET` o endpoint responde 503.
+- Payload normalizado:
+
+```json
+{
+  "eventId": "evt_123",
+  "type": "subscription.activated",
+  "email": "cliente@exemplo.com",
+  "plan": "basic",
+  "status": "active",
+  "currentPeriodStart": "2026-12-08T00:00:00.000Z",
+  "currentPeriodEnd": "2027-01-08T00:00:00.000Z",
+  "externalSubscriptionId": "sub_123"
+}
+```
+
+Tipos:
+
+| Tipo | Efeito |
+| --- | --- |
+| `subscription.activated`, `subscription.renewed`, `payment.succeeded` | cria/atualiza assinatura, aplica `plan`, `manualAccess=false`, `planSource=webhook` |
+| `subscription.canceled` | `status=canceled`, `cancelAtPeriodEnd=true`; mantém o plano até o fim do período |
+| `subscription.expired`, `subscription.revoked`, `payment.refunded`, `payment.chargeback` | revoga para `free`; se `manualAccess=true`, preserva a liberação manual |
+
+O campo `plan` do webhook pode ser `basic`, `pro` ou qualquer plano customizado cadastrado em
+`tb_plans` (exceto `free`, que não é ativado por webhook).
+
+O evento é registrado antes de aplicar. Falha de aplicação deixa `processedAt=null` e uma nova
+entrega do mesmo `eventId` tenta de novo. `GET /webhooks/payments/events` (admin) lista os últimos
+eventos para diagnóstico.
+
+## 5. Ambiente administrativo (front)
+
+Rota `/gestao` (somente `admin`), com navegação por abas:
+
+| Aba | Conteúdo |
+| --- | --- |
+| Serviços | CRUD do catálogo da loja |
+| Pedidos | confirmação de pagamento e status |
+| Usuários | cadastro, edição, ativação/desativação e plano |
+| Planos | CRUD de planos, ativar/desativar, excluir/arquivar e recursos |
+| Webhooks | últimos eventos de pagamento (na aba Planos) |
+
+Cards de topo: total de usuários, ativos, desativados e planos ativos.
+
+### Planos
+
+- “Novo plano”: nome, código, descrição, preço, posição, benefícios e **switches de recursos**.
+- Editar: mesmos campos (código travado) e recursos.
+- Ativar/desativar: botão de energia na linha.
+- Excluir: se houver usuários, arquiva; se não, remove.
+- `free` não pode ser excluído.
+
+### Usuários
+
+- “Novo usuário”: nome, e-mail, senha inicial, plano e status.
+- Editar: nome, e-mail, senha opcional, plano e status.
+- Troca rápida de plano no seletor da linha.
+- Ativar/desativar com um clique; o próprio admin não pode se desativar.
+- Desativado: login retorna “Conta desativada” e tokens antigos recebem 403.
+
+## 6. Exportação (PDF/CSV)
+
+Página `/exportar`:
+
+- **Free**: botões desabilitados e aviso de upgrade.
+- **Basic/Pro**: baixa PDF completo (seções) ou CSV completo (coluna `secao`).
+- `assertCanExport(plan)` é chamado dentro das funções de geração, além do botão e da API.
+
+Conteúdo: conta, categorias, lançamentos, orçamentos, metas, projetos/tarefas, compras e
+assinatura. As exportações antigas de Excel/PDF do Painel e de Lançamentos também passam pelo
+mesmo gate.
+
+## 7. Migração e configuração
+
+- `migratePlanCatalog()` roda no boot/primeira requisição:
+  - `plus` → `basic`;
+  - move usuários `plus` para `basic`;
+  - converte `entitlements.exportData` em `resources`;
+  - preenche todos os recursos e remove o campo antigo.
+- `PAYMENT_WEBHOOK_SECRET` deve ser definido em produção.
+- O primeiro usuário cadastrado vira `admin`; o dono (`pedroorf@gmail.com`) está no `pro` com
+  `manualAccess=true`.
+
+## 8. Arquivos principais
+
+API:
+
+```
+src/constants/planAccess.ts                 catálogo de recursos e defaults
+src/domain/schemas/tb_users.ts              status, plan, manualAccess
+src/domain/schemas/tb_plans.ts              resources
+src/domain/schemas/tb_subscriptions.ts      assinaturas
+src/domain/schemas/tb_webhookEvents.ts      idempotência
+src/middleware/auth.middleware.ts           JWT + status no banco
+src/modules/plans/planAccessService.ts      getPlanAccess/requirePlanResource
+src/modules/plans/planRouter.ts             /plan/resources, /plan/access
+src/modules/catalog/catalogController.ts    CRUD de planos e produtos
+src/modules/users/userController.ts         CRUD/status de usuários
+src/modules/export/exportController.ts      exportação completa
+src/modules/webhooks/paymentWebhookController.ts  webhook normalizado
+```
+
+Front:
+
+```
+src/hooks/usePlanAccess.ts                  acesso efetivo
+src/components/PlanGate.tsx                 gate de rota + tela de upgrade
+src/components/AppShell.tsx                 cadeado nos itens de menu
+src/pages/Admin.tsx                         ambiente administrativo
+src/pages/Export.tsx                        exportação PDF/CSV
+src/lib/catalog.ts                          labels e canAccessResource
+src/lib/exportAll.ts                        geração dos arquivos
+src/types.ts                                contratos de plano/recurso
+```
+
+## 9. Checklist de verificação
+
+- Free: `GET /export/all` = 403; botões de exportação desabilitados; `/lancamentos` etc. liberados
+  conforme os recursos padrão.
+- Basic/Pro: exportação 200 e PDF/CSV com os dados.
+- Admin desliga um recurso: `GET /plan/access` reflete `false`, a rota protegida mostra a tela de
+  upgrade e a API responde 403.
+- Admin cria usuário, desativa (login e token antigo bloqueados), reativa e troca o plano.
+- Admin cria plano customizado, atribui a um usuário, exclui (arquiva) e confere os recursos.
+- Webhook: ativa, duplica, cancela, expira e reenvia evento não processado.
+- `tsc`, build e testes da API sem erros.

@@ -21,6 +21,8 @@ interface UserRecord {
   email: string
   passwordHash: string
   role: 'user' | 'admin'
+  status?: 'active' | 'disabled'
+  plan?: string
   resetTokenHash: string | null
   resetTokenExpires: Date | null
 }
@@ -71,7 +73,7 @@ function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex')
 }
 
-async function seedDefaultCategories(userId: string): Promise<void> {
+export async function seedDefaultCategories(userId: string): Promise<void> {
   await tb_categories.insertMany(
     DEFAULT_CATEGORIES.map((category) => ({
       userId,
@@ -120,6 +122,7 @@ export default class AuthService {
     const user = found as unknown as UserRecord
     const matches = await bcrypt.compare(input.password, user.passwordHash)
     if (!matches) throw new Error('E-mail ou senha incorretos.')
+    if (user.status === 'disabled') throw new Error('Conta desativada. Fale com o suporte.')
 
     return { token: signToken(user), user: toPublicUser(user) }
   }

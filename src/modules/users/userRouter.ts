@@ -13,6 +13,9 @@ router.put('/me/password', asyncHandler(UserController.updatePassword))
 router.delete('/me', asyncHandler(UserController.deleteMe))
 
 router.get('/', requireAdmin, asyncHandler(UserController.listAll))
+router.post('/', requireAdmin, asyncHandler(UserController.create))
+router.put('/:userId', requireAdmin, asyncHandler(UserController.update))
 router.patch('/:userId/plan', requireAdmin, asyncHandler(UserController.setPlan))
+router.patch('/:userId/status', requireAdmin, asyncHandler(UserController.setStatus))
 
 export default router

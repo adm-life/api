@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt'
 import type { Request, Response } from 'express'
 import tb_users from '../../domain/schemas/tb_users.ts'
+import tb_plans from '../../domain/schemas/tb_plans.ts'
 import tb_categories from '../../domain/schemas/tb_categories.ts'
 import tb_transactions from '../../domain/schemas/tb_transactions.ts'
 import tb_budgets from '../../domain/schemas/tb_budgets.ts'
@@ -8,8 +9,8 @@ import tb_goals from '../../domain/schemas/tb_goals.ts'
 import tb_projects from '../../domain/schemas/tb_projects.ts'
 import tb_tasks from '../../domain/schemas/tb_tasks.ts'
 import tb_orders from '../../domain/schemas/tb_orders.ts'
-import { authUserId, sendData, sendError, str } from '../../helpers/http.ts'
-import { toPublicUser } from '../auth/authService.ts'
+import { authUserId, isEmail, sendData, sendError, str } from '../../helpers/http.ts'
+import { seedDefaultCategories, toPublicUser } from '../auth/authService.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
 
 interface UserRecord {
@@ -18,7 +19,25 @@ interface UserRecord {
   email: string
   passwordHash: string
   role: 'user' | 'admin'
+  status?: 'active' | 'disabled'
   plan?: string
+  createdAt: Date
+}
+
+const USER_STATUSES = ['active', 'disabled']
+
+async function planExists(plan: string): Promise<boolean> {
+  if (plan === 'free') return true
+  const found = await tb_plans.findOne({ code: plan }).lean()
+  return Boolean(found)
+}
+
+function toAdminUser(user: UserRecord) {
+  return {
+    ...toPublicUser(user),
+    status: user.status === 'disabled' ? 'disabled' : 'active',
+    createdAt: user.createdAt,
+  }
 }
 
 export default class UserController {
@@ -85,22 +104,114 @@ export default class UserController {
 
     return sendData(
       res,
-      users.map((user) => ({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        plan: user.plan ?? 'free',
-        createdAt: user.createdAt,
-      })),
+      users.map((user) => toAdminUser(user as unknown as UserRecord)),
     )
+  }
+
+  static async create(req: Request, res: Response): Promise<Response> {
+    const name = str(req.body['name'])
+    const email = str(req.body['email']).toLowerCase()
+    const password = str(req.body['password'])
+    const plan = normalizePlanCode(str(req.body['plan']))
+    const status = str(req.body['status']) === 'disabled' ? 'disabled' : 'active'
+
+    if (name.length < 2) return sendError(res, 400, 'Informe o nome do usuário.')
+    if (!isEmail(email)) return sendError(res, 400, 'Informe um e-mail válido.')
+    if (password.length < 8) return sendError(res, 400, 'A senha deve ter pelo menos 8 caracteres.')
+    if (!(await planExists(plan))) return sendError(res, 400, 'Informe um plano válido.')
+
+    const existing = await tb_users.findOne({ email }).lean()
+    if (existing) return sendError(res, 409, 'Já existe uma conta com este e-mail.')
+
+    const passwordHash = await bcrypt.hash(password, 10)
+    const created = await tb_users.create({
+      name,
+      email,
+      passwordHash,
+      role: 'user',
+      status,
+      plan,
+      manualAccess: plan !== 'free',
+      planSource: 'admin',
+      planUpdatedAt: new Date(),
+    })
+
+    await seedDefaultCategories(created.id)
+    return sendData(res, toAdminUser(created.toObject() as unknown as UserRecord), 201)
+  }
+
+  static async update(req: Request, res: Response): Promise<Response> {
+    const userId = str(req.params['userId'])
+    const found = await tb_users.findOne({ id: userId }).lean()
+    if (!found) return sendError(res, 404, 'Usuário não encontrado.')
+
+    const patch: Record<string, unknown> = {}
+
+    if ('name' in req.body) {
+      const name = str(req.body['name'])
+      if (name.length < 2) return sendError(res, 400, 'Informe o nome do usuário.')
+      patch['name'] = name
+    }
+
+    if ('email' in req.body) {
+      const email = str(req.body['email']).toLowerCase()
+      if (!isEmail(email)) return sendError(res, 400, 'Informe um e-mail válido.')
+      const duplicate = await tb_users.findOne({ email, id: { $ne: userId } }).lean()
+      if (duplicate) return sendError(res, 409, 'Já existe uma conta com este e-mail.')
+      patch['email'] = email
+    }
+
+    if ('password' in req.body && str(req.body['password'])) {
+      const password = str(req.body['password'])
+      if (password.length < 8) return sendError(res, 400, 'A senha deve ter pelo menos 8 caracteres.')
+      patch['passwordHash'] = await bcrypt.hash(password, 10)
+      patch['resetTokenHash'] = null
+      patch['resetTokenExpires'] = null
+    }
+
+    if ('plan' in req.body) {
+      const plan = normalizePlanCode(str(req.body['plan']))
+      if (!(await planExists(plan))) return sendError(res, 400, 'Informe um plano válido.')
+      patch['plan'] = plan
+      patch['manualAccess'] = plan !== 'free'
+      patch['planSource'] = 'admin'
+      patch['planUpdatedAt'] = new Date()
+    }
+
+    if ('status' in req.body) {
+      const status = str(req.body['status'])
+      if (!USER_STATUSES.includes(status)) return sendError(res, 400, 'Status inválido.')
+      if (status === 'disabled' && userId === req.auth?.sub) {
+        return sendError(res, 400, 'Você não pode desativar a própria conta.')
+      }
+      patch['status'] = status
+    }
+
+    const updated = await tb_users.findOneAndUpdate({ id: userId }, { $set: patch }, { new: true }).lean()
+    return sendData(res, toAdminUser(updated as unknown as UserRecord))
+  }
+
+  static async setStatus(req: Request, res: Response): Promise<Response> {
+    const userId = str(req.params['userId'])
+    const status = str(req.body['status'])
+    if (!USER_STATUSES.includes(status)) return sendError(res, 400, 'Status inválido.')
+    if (status === 'disabled' && userId === req.auth?.sub) {
+      return sendError(res, 400, 'Você não pode desativar a própria conta.')
+    }
+
+    const updated = await tb_users
+      .findOneAndUpdate({ id: userId }, { $set: { status } }, { new: true })
+      .lean()
+    if (!updated) return sendError(res, 404, 'Usuário não encontrado.')
+
+    return sendData(res, toAdminUser(updated as unknown as UserRecord))
   }
 
   static async setPlan(req: Request, res: Response): Promise<Response> {
     const userId = str(req.params['userId'])
     const plan = normalizePlanCode(str(req.body['plan']))
 
-    if (!['free', 'basic', 'pro'].includes(plan)) return sendError(res, 400, 'Informe um plano válido.')
+    if (!(await planExists(plan))) return sendError(res, 400, 'Informe um plano válido.')
 
     // Concessão manual do admin: não expira por assinatura. Para planos pagos,
     // marca manualAccess; para free, limpa.

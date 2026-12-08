@@ -1,13 +1,17 @@
 import tb_plans from '../../domain/schemas/tb_plans.ts'
 import tb_products from '../../domain/schemas/tb_products.ts'
 import tb_users from '../../domain/schemas/tb_users.ts'
+import {
+  defaultResourcesForPlan,
+  fillPlanResources,
+} from '../../constants/planAccess.ts'
 
 let planMigrationDone = false
 
 /**
  * Ajustes idempotentes do catálogo de planos:
  * - `plus` (nome antigo) vira `basic`;
- * - garante os direitos de exportação (free não, basic/pro sim);
+ * - migra `entitlements.exportData` para o mapa `resources`;
  * - move contas antigas de `plus` para `basic`.
  */
 export async function migratePlanCatalog(): Promise<void> {
@@ -27,7 +31,6 @@ export async function migratePlanCatalog(): Promise<void> {
           code: 'basic',
           name: 'Basic',
           tagline: 'Para quem quer exportar, acompanhar de perto e evoluir.',
-          'entitlements.exportData': true,
         },
       },
     )
@@ -40,11 +43,21 @@ export async function migratePlanCatalog(): Promise<void> {
 
   await tb_users.updateMany({ plan: 'plus' }, { $set: { plan: 'basic' } })
 
-  await Promise.all([
-    tb_plans.updateOne({ code: 'free' }, { $set: { 'entitlements.exportData': false } }),
-    tb_plans.updateOne({ code: 'basic' }, { $set: { 'entitlements.exportData': true } }),
-    tb_plans.updateOne({ code: 'pro' }, { $set: { 'entitlements.exportData': true } }),
-  ])
+  // Preenche todos os recursos e remove o campo antigo.
+  const plans = await tb_plans.find().lean()
+  for (const plan of plans) {
+    const legacy = (plan as unknown as { entitlements?: { exportData?: boolean } }).entitlements
+      ?.exportData
+    const existing = (plan as unknown as { resources?: Record<string, boolean> }).resources
+    const fallback = defaultResourcesForPlan(plan.code)
+    const base =
+      typeof legacy === 'boolean' ? { ...fallback, exportData: legacy } : fallback
+    const resources = fillPlanResources(existing, base)
+
+    await tb_plans.updateOne({ id: plan.id }, { $set: { resources } })
+    // `entitlements` saiu do schema; o update nativo remove o campo antigo.
+    await tb_plans.collection.updateOne({ id: plan.id }, { $unset: { entitlements: '' } })
+  }
 }
 
 /**
@@ -72,7 +85,7 @@ export async function ensureCatalogSeed(): Promise<void> {
           'Metas, projetos e biblioteca',
           'Simuladores e projeções',
         ],
-        entitlements: { exportData: false },
+        resources: defaultResourcesForPlan('free'),
         highlight: false,
         position: 0,
         active: true,
@@ -89,7 +102,7 @@ export async function ensureCatalogSeed(): Promise<void> {
           'Importação de extratos ilimitada',
           'Suporte prioritário por e-mail',
         ],
-        entitlements: { exportData: true },
+        resources: defaultResourcesForPlan('basic'),
         highlight: true,
         position: 1,
         active: true,
@@ -105,7 +118,7 @@ export async function ensureCatalogSeed(): Promise<void> {
           'Curadoria de conteúdos por objetivo',
           'Condições especiais em consultorias',
         ],
-        entitlements: { exportData: true },
+        resources: defaultResourcesForPlan('pro'),
         highlight: false,
         position: 2,
         active: true,

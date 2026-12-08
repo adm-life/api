@@ -97,21 +97,26 @@ Base: `/api/v1`
 | PUT/DELETE | `/projects/:projectId` | Atualiza/remove |
 | POST | `/projects/:projectId/tasks` | Cria tarefa |
 | PUT/DELETE | `/projects/:projectId/tasks/:taskId` | Atualiza/remove tarefa |
-| GET | `/library/books` | Público |
+| GET | `/library/books` | Requer login + recurso `library` |
 | POST/PUT/DELETE | `/library/books[/:bookId]` | Requer `admin` |
-| GET | `/library/videos` | Público |
+| GET | `/library/videos` | Requer login + recurso `videos` |
 | POST/PUT/DELETE | `/library/videos[/:videoId]` | Requer `admin` |
-| GET | `/catalog/plans` | Planos ativos (`free`, `basic`, `pro`). Admin usa `?all=1` para ver inativos |
-| POST/PUT | `/catalog/plans[/:planId]` | Requer `admin`: cria/edita plano (nome, preço, benefícios e direito de exportação) |
-| GET | `/catalog/products` | Catálogo da loja; `owned`/`accessUrl` apenas para quem comprou |
-| GET | `/catalog/products/:slug` | Detalhe do serviço |
+| GET | `/catalog/plans` | Planos ativos (`free`, `basic`, `pro`, customizados). Admin usa `?all=1` |
+| GET | `/plan/resources` | Catálogo de recursos (chave + rótulo) |
+| GET | `/plan/access` | Plano e recursos efetivos do usuário logado |
+| POST/PUT/DELETE | `/catalog/plans[/:planId]` | Requer `admin`: CRUD de planos e recursos; com usuários, o delete arquiva |
+| GET | `/catalog/products` | Requer login + recurso `store`; `owned`/`accessUrl` apenas para quem comprou |
+| GET | `/catalog/products/:slug` | Requer login + recurso `store` |
 | POST/PUT/DELETE | `/catalog/products[/:productId]` | Requer `admin` (serviços com pedidos são desativados, não apagados) |
 | GET/POST | `/orders` | Pedidos do próprio usuário e criação de pedido |
 | PATCH | `/orders/:orderId/cancel` | Cancela pedido pendente |
 | GET | `/orders/admin/all?status=` | Requer `admin`: todos os pedidos com nome/e-mail |
 | PATCH | `/orders/:orderId/status` | Requer `admin`: `pending`, `paid`, `canceled`, `refunded` |
-| GET | `/users` | Requer `admin`: lista de contas com plano |
-| PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano (`free`, `basic`, `pro`) e marca a concessão manual |
+| GET | `/users` | Requer `admin`: lista de contas com plano e status |
+| POST | `/users` | Requer `admin`: cria conta com nome, e-mail, senha, plano e status |
+| PUT | `/users/:userId` | Requer `admin`: atualiza nome, e-mail, senha (opcional), plano e status |
+| PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano e marca a concessão manual |
+| PATCH | `/users/:userId/status` | Requer `admin`: ativa/desativa a conta |
 | GET | `/export/capabilities` | Diz se o usuário pode exportar e qual o plano atual |
 | GET | `/export/all` | Exportação completa (requer Basic ou Pro); o FRONT gera PDF/CSV |
 | POST | `/webhooks/payments/:provider` | Webhook normalizado de assinatura/pagamento (idempotente) |
@@ -126,14 +131,17 @@ Integrações usam cache em memória para não sobrecarregar as fontes públicas
 
 ## Planos e exportação
 
-- Níveis vendidos: `free`, `basic` e `pro`. `plus` é o nome antigo do Basic e é migrado
-  automaticamente para `basic` no boot.
-- O direito de exportar fica em `tb_plans.entitlements.exportData` (Free = `false`,
-  Basic/Pro = `true`). O admin pode alterar pelo painel/endpoint de planos.
-- A proteção é dupla: o botão do FRONT fica desabilitado e o endpoint `/export/all` responde
-  `403` para quem não tem o direito. A checagem lê o banco, não o JWT.
+Documentação completa da administração, banco, recursos e webhooks: [`docs/ADMINISTRACAO.md`](docs/ADMINISTRACAO.md).
+
+- Níveis vendidos: `free`, `basic` e `pro` (além de planos customizados criados no painel). `plus` é o nome antigo do Basic e é migrado automaticamente para `basic` no boot.
+- Cada plano tem um mapa `resources` (lançamentos, orçamentos, metas, projetos, simuladores,
+  projeções, biblioteca, vídeos, loja e exportação). O admin liga/desliga no painel.
+- A proteção é dupla: o botão/tela do FRONT fica bloqueado e a rota da API responde `403` para
+  quem não tem o recurso. A checagem lê o banco, não o JWT.
 - Assinaturas: `tb_subscriptions` guarda provedor, id externo, plano, status e período.
   `tb_webhookEvents` garante idempotência por `(provider, providerEventId)`.
+- Administração de usuários: o admin cria/edita contas, troca o plano, ativa/desativa. Conta
+  desativada não loga e o token antigo é recusado no `authMiddleware`.
 - Webhook normalizado:
 
 ```json
@@ -161,19 +169,20 @@ antes de chamar o endpoint — ou adicione um adaptador em `modules/webhooks`.
 ```
 src/
   config/          env, CORS
-  constants/       planAccess (free/basic/pro, aliases e features)
+  constants/       planAccess (free/basic/pro, recursos e defaults)
   domain/schemas/  tb_users, tb_categories, tb_transactions, tb_budgets,
                    tb_goals, tb_projects, tb_tasks, tb_books, tb_videos,
                    tb_plans, tb_products, tb_orders, tb_subscriptions,
                    tb_webhookEvents
   helpers/         http (respostas, validação), email (Resend/SMTP)
-  middleware/      autenticação JWT e requireAdmin
+  middleware/      JWT + status do usuário e requireAdmin
   modules/         auth, users, categories, transactions, budgets, goals,
                    projects, library, catalog, orders, integrations,
                    plans, export, webhooks
   providers/       conexão Mongoose
   router.ts        monta /api/v1
   server.ts        app Express + listen local
+docs/              ADMINISTRACAO.md (planos, recursos, usuários e webhook)
 tests/             testes dos helpers
 ```
 

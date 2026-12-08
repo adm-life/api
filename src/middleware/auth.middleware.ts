@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.ts'
 import { sendError } from '../helpers/http.ts'
+import tb_users from '../domain/schemas/tb_users.ts'
 
 export interface TokenPayload {
   sub: string
@@ -21,19 +22,38 @@ function readToken(req: Request): string | null {
   return header?.startsWith('Bearer ') ? header.slice(7) : null
 }
 
-export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
+export async function authMiddleware(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token = readToken(req)
   if (!token) {
     sendError(res, 401, 'Token não informado.')
     return
   }
 
+  let payload: TokenPayload
   try {
-    const payload = jwt.verify(token, env.JWT_KEY) as TokenPayload
-    req.auth = { sub: payload.sub, role: payload.role }
-    next()
+    payload = jwt.verify(token, env.JWT_KEY) as TokenPayload
   } catch {
     sendError(res, 401, 'Sessão inválida ou expirada.')
+    return
+  }
+
+  try {
+    // O status/role vêm do banco: desativar a conta vale na hora, mesmo com
+    // um token antigo ainda válido.
+    const user = await tb_users.findOne({ id: payload.sub }).lean()
+    if (!user) {
+      sendError(res, 401, 'Sessão inválida ou expirada.')
+      return
+    }
+    if (user.status === 'disabled') {
+      sendError(res, 403, 'Conta desativada. Fale com o suporte.')
+      return
+    }
+
+    req.auth = { sub: user.id, role: user.role }
+    next()
+  } catch (error) {
+    next(error)
   }
 }
 

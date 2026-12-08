@@ -2,9 +2,14 @@ import type { Request, Response } from 'express'
 import tb_plans from '../../domain/schemas/tb_plans.ts'
 import tb_products from '../../domain/schemas/tb_products.ts'
 import tb_orders from '../../domain/schemas/tb_orders.ts'
+import tb_users from '../../domain/schemas/tb_users.ts'
 import { authUserId, bool, num, optStr, sendData, sendError, str } from '../../helpers/http.ts'
 import { ensureCatalogSeed } from './catalogSeed.ts'
-import { isPaidPlan } from '../../constants/planAccess.ts'
+import {
+  defaultResourcesForPlan,
+  fillPlanResources,
+  type PlanResources,
+} from '../../constants/planAccess.ts'
 
 const PRODUCT_TYPES = ['course', 'orientation', 'mentorship', 'consulting'] as const
 
@@ -45,10 +50,9 @@ function parseFeatures(value: unknown): string[] {
   return value.map((item) => str(item)).filter(Boolean).slice(0, 30)
 }
 
-function planExportEntitlement(code: string, value: unknown, fallback: boolean): boolean {
-  // O Free nunca exporta, mesmo que alguém tente ligar no painel.
-  if (code === 'free') return false
-  return bool(value, fallback)
+function parseResources(value: unknown, fallback: PlanResources): PlanResources {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback
+  return fillPlanResources(value as Record<string, boolean>, fallback)
 }
 
 export default class CatalogController {
@@ -123,9 +127,7 @@ export default class CatalogController {
       tagline: str(req.body['tagline']),
       priceMonthly: Number.isFinite(priceMonthly) ? priceMonthly : 0,
       features: parseFeatures(req.body['features']),
-      entitlements: {
-        exportData: planExportEntitlement(code, req.body['exportData'], isPaidPlan(code)),
-      },
+      resources: parseResources(req.body['resources'], defaultResourcesForPlan(code)),
       highlight: bool(req.body['highlight']),
       position: Number.isFinite(num(req.body['position'])) ? num(req.body['position']) : 0,
       active: bool(req.body['active'], true),
@@ -161,16 +163,36 @@ export default class CatalogController {
       const position = num(req.body['position'])
       patch['position'] = Number.isFinite(position) ? position : 0
     }
-    if ('exportData' in req.body) {
-      patch['entitlements.exportData'] = planExportEntitlement(
-        found.code,
-        req.body['exportData'],
-        found.entitlements?.exportData ?? isPaidPlan(found.code),
-      )
+    if ('resources' in req.body) {
+      const current = fillPlanResources(found.resources, defaultResourcesForPlan(found.code))
+      patch['resources'] = parseResources(req.body['resources'], current)
     }
 
     const updated = await tb_plans.findOneAndUpdate({ id: planId }, { $set: patch }, { new: true }).lean()
     return sendData(res, updated)
+  }
+
+  static async removePlan(req: Request, res: Response): Promise<Response> {
+    const planId = str(req.params['planId'])
+    const found = await tb_plans.findOne({ id: planId }).lean()
+    if (!found) return sendError(res, 404, 'Plano não encontrado.')
+    if (found.code === 'free') {
+      return sendError(res, 400, 'O plano Free é o padrão e não pode ser excluído.')
+    }
+
+    const planCodes = found.code === 'basic' ? ['basic', 'plus'] : [found.code]
+    const userCount = await tb_users.countDocuments({ plan: { $in: planCodes } })
+
+    if (userCount > 0) {
+      // Preserva quem já está no plano: desativa a venda em vez de excluir.
+      const updated = await tb_plans
+        .findOneAndUpdate({ id: planId }, { $set: { active: false } }, { new: true })
+        .lean()
+      return sendData(res, { ...updated, archived: true, users: userCount })
+    }
+
+    await tb_plans.deleteOne({ id: planId })
+    return sendData(res, { id: planId, removed: true })
   }
 
   static async createProduct(req: Request, res: Response): Promise<Response> {

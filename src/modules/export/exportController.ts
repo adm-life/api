@@ -27,6 +27,7 @@ export default class ExportController {
       plan: access.plan,
       planName: access.planName,
       canExport: access.canExport,
+      resources: access.resources,
       formats: ['pdf', 'csv'],
       requiredPlans: ['basic', 'pro'],
       subscriptionStatus: access.subscriptionStatus,
