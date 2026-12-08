@@ -4,6 +4,7 @@ import tb_products from '../../domain/schemas/tb_products.ts'
 import tb_orders from '../../domain/schemas/tb_orders.ts'
 import { authUserId, bool, num, optStr, sendData, sendError, str } from '../../helpers/http.ts'
 import { ensureCatalogSeed } from './catalogSeed.ts'
+import { isPaidPlan } from '../../constants/planAccess.ts'
 
 const PRODUCT_TYPES = ['course', 'orientation', 'mentorship', 'consulting'] as const
 
@@ -39,10 +40,23 @@ function parseIncludes(value: unknown): string[] {
   return value.map((item) => str(item)).filter(Boolean).slice(0, 12)
 }
 
+function parseFeatures(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => str(item)).filter(Boolean).slice(0, 30)
+}
+
+function planExportEntitlement(code: string, value: unknown, fallback: boolean): boolean {
+  // O Free nunca exporta, mesmo que alguém tente ligar no painel.
+  if (code === 'free') return false
+  return bool(value, fallback)
+}
+
 export default class CatalogController {
-  static async listPlans(_req: Request, res: Response): Promise<Response> {
+  static async listPlans(req: Request, res: Response): Promise<Response> {
     await ensureCatalogSeed()
-    const plans = await tb_plans.find({ active: true }).sort({ position: 1, priceMonthly: 1 }).lean()
+    const includeAll = str(req.query['all']) === '1' && req.auth?.role === 'admin'
+    const filter = includeAll ? {} : { active: true }
+    const plans = await tb_plans.find(filter).sort({ position: 1, priceMonthly: 1 }).lean()
     return sendData(res, plans)
   }
 
@@ -85,6 +99,78 @@ export default class CatalogController {
 
     const { accessUrl, ...rest } = found
     return sendData(res, { ...rest, accessUrl: hasAccess ? accessUrl : null, owned: hasAccess })
+  }
+
+  static async createPlan(req: Request, res: Response): Promise<Response> {
+    await ensureCatalogSeed()
+
+    const name = str(req.body['name'])
+    const code = slugify(str(req.body['code']) || name)
+    const priceMonthly = num(req.body['priceMonthly'])
+
+    if (name.length < 2) return sendError(res, 400, 'Informe o nome do plano.')
+    if (code.length < 2) return sendError(res, 400, 'Informe um código válido para o plano.')
+    if (Number.isFinite(priceMonthly) && priceMonthly < 0) {
+      return sendError(res, 400, 'O preço não pode ser negativo.')
+    }
+
+    const existing = await tb_plans.findOne({ code }).lean()
+    if (existing) return sendError(res, 409, 'Já existe um plano com este código.')
+
+    const created = await tb_plans.create({
+      code,
+      name,
+      tagline: str(req.body['tagline']),
+      priceMonthly: Number.isFinite(priceMonthly) ? priceMonthly : 0,
+      features: parseFeatures(req.body['features']),
+      entitlements: {
+        exportData: planExportEntitlement(code, req.body['exportData'], isPaidPlan(code)),
+      },
+      highlight: bool(req.body['highlight']),
+      position: Number.isFinite(num(req.body['position'])) ? num(req.body['position']) : 0,
+      active: bool(req.body['active'], true),
+    })
+
+    return sendData(res, created.toObject(), 201)
+  }
+
+  static async updatePlan(req: Request, res: Response): Promise<Response> {
+    const planId = str(req.params['planId'])
+    const found = await tb_plans.findOne({ id: planId }).lean()
+    if (!found) return sendError(res, 404, 'Plano não encontrado.')
+
+    const patch: Record<string, unknown> = {}
+
+    if ('name' in req.body) {
+      const name = str(req.body['name'])
+      if (name.length < 2) return sendError(res, 400, 'Informe o nome do plano.')
+      patch['name'] = name
+    }
+    if ('tagline' in req.body) patch['tagline'] = str(req.body['tagline'])
+    if ('priceMonthly' in req.body) {
+      const priceMonthly = num(req.body['priceMonthly'])
+      if (!Number.isFinite(priceMonthly) || priceMonthly < 0) {
+        return sendError(res, 400, 'Informe um preço válido.')
+      }
+      patch['priceMonthly'] = priceMonthly
+    }
+    if ('features' in req.body) patch['features'] = parseFeatures(req.body['features'])
+    if ('highlight' in req.body) patch['highlight'] = bool(req.body['highlight'])
+    if ('active' in req.body) patch['active'] = bool(req.body['active'], true)
+    if ('position' in req.body) {
+      const position = num(req.body['position'])
+      patch['position'] = Number.isFinite(position) ? position : 0
+    }
+    if ('exportData' in req.body) {
+      patch['entitlements.exportData'] = planExportEntitlement(
+        found.code,
+        req.body['exportData'],
+        found.entitlements?.exportData ?? isPaidPlan(found.code),
+      )
+    }
+
+    const updated = await tb_plans.findOneAndUpdate({ id: planId }, { $set: patch }, { new: true }).lean()
+    return sendData(res, updated)
   }
 
   static async createProduct(req: Request, res: Response): Promise<Response> {

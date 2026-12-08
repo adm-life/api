@@ -10,6 +10,7 @@ import tb_tasks from '../../domain/schemas/tb_tasks.ts'
 import tb_orders from '../../domain/schemas/tb_orders.ts'
 import { authUserId, sendData, sendError, str } from '../../helpers/http.ts'
 import { toPublicUser } from '../auth/authService.ts'
+import { normalizePlanCode } from '../../constants/planAccess.ts'
 
 interface UserRecord {
   id: string
@@ -97,12 +98,25 @@ export default class UserController {
 
   static async setPlan(req: Request, res: Response): Promise<Response> {
     const userId = str(req.params['userId'])
-    const plan = str(req.body['plan']).toLowerCase()
+    const plan = normalizePlanCode(str(req.body['plan']))
 
-    if (!/^[a-z0-9_-]{2,24}$/.test(plan)) return sendError(res, 400, 'Informe um plano válido.')
+    if (!['free', 'basic', 'pro'].includes(plan)) return sendError(res, 400, 'Informe um plano válido.')
 
+    // Concessão manual do admin: não expira por assinatura. Para planos pagos,
+    // marca manualAccess; para free, limpa.
     const updated = await tb_users
-      .findOneAndUpdate({ id: userId }, { $set: { plan } }, { new: true })
+      .findOneAndUpdate(
+        { id: userId },
+        {
+          $set: {
+            plan,
+            manualAccess: plan !== 'free',
+            planSource: 'admin',
+            planUpdatedAt: new Date(),
+          },
+        },
+        { new: true },
+      )
       .lean()
 
     if (!updated) return sendError(res, 404, 'Usuário não encontrado.')

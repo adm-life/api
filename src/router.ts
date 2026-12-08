@@ -10,6 +10,8 @@ import LibraryRouter from './modules/library/libraryRouter.ts'
 import CatalogRouter from './modules/catalog/catalogRouter.ts'
 import OrderRouter from './modules/orders/orderRouter.ts'
 import IntegrationRouter from './modules/integrations/integrationRouter.ts'
+import ExportRouter from './modules/export/exportRouter.ts'
+import PaymentWebhookRouter from './modules/webhooks/paymentWebhookRouter.ts'
 
 const router = express.Router()
 
@@ -28,5 +30,7 @@ router.use('/library', LibraryRouter)
 router.use('/catalog', CatalogRouter)
 router.use('/orders', OrderRouter)
 router.use('/integrations', IntegrationRouter)
+router.use('/export', ExportRouter)
+router.use('/webhooks/payments', PaymentWebhookRouter)
 
 export default router

@@ -9,6 +9,10 @@ export interface IUser {
   passwordHash: string
   role: 'user' | 'admin'
   plan: string
+  /** true quando o plano foi concedido à mão pelo admin (não expira por assinatura). */
+  manualAccess: boolean
+  planSource: 'default' | 'admin' | 'webhook'
+  planUpdatedAt: Date | null
   resetTokenHash: string | null
   resetTokenExpires: Date | null
   createdAt: Date
@@ -25,6 +29,13 @@ const tb_users = mongoose.model<IUser>(
       passwordHash: { type: String, required: true },
       role: { type: String, enum: ['user', 'admin'], default: 'user' },
       plan: { type: String, default: 'free', lowercase: true, trim: true, index: true },
+      manualAccess: { type: Boolean, default: false },
+      planSource: {
+        type: String,
+        enum: ['default', 'admin', 'webhook'],
+        default: 'default',
+      },
+      planUpdatedAt: { type: Date, default: null },
       resetTokenHash: { type: String, default: null },
       resetTokenExpires: { type: Date, default: null },
     },

@@ -5,6 +5,7 @@ import { env } from '../../config/env.ts'
 import tb_users from '../../domain/schemas/tb_users.ts'
 import tb_categories from '../../domain/schemas/tb_categories.ts'
 import { sendPasswordResetEmail } from '../../helpers/email.ts'
+import { normalizePlanCode } from '../../constants/planAccess.ts'
 
 export interface PublicUser {
   id: string
@@ -57,7 +58,7 @@ export function toPublicUser(user: {
     name: user.name,
     email: user.email,
     role: user.role,
-    plan: user.plan ?? 'free',
+    plan: normalizePlanCode(user.plan),
   }
 }
 

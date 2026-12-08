@@ -37,6 +37,7 @@ npm run dev
 | `RESEND_API_KEY` | Chave do Resend |
 | `EMAIL_FROM` | Remetente verificado (ex.: `Kalisto <no-reply@seudominio.com>`) |
 | `SMTP_*` | Alternativa ao Resend (host, porta, usuário, senha, remetente) |
+| `PAYMENT_WEBHOOK_SECRET` | Segredo do webhook de pagamento (`x-webhook-secret`). Sem ele, o webhook só funciona fora de produção |
 
 Sem provedor de e-mail configurado em desenvolvimento, o endpoint de recuperação devolve o
 `resetUrl` na resposta e imprime no console — suficiente para testar o fluxo.
@@ -100,7 +101,8 @@ Base: `/api/v1`
 | POST/PUT/DELETE | `/library/books[/:bookId]` | Requer `admin` |
 | GET | `/library/videos` | Público |
 | POST/PUT/DELETE | `/library/videos[/:videoId]` | Requer `admin` |
-| GET | `/catalog/plans` | Planos ativos (`free`, `plus`, `pro`) |
+| GET | `/catalog/plans` | Planos ativos (`free`, `basic`, `pro`). Admin usa `?all=1` para ver inativos |
+| POST/PUT | `/catalog/plans[/:planId]` | Requer `admin`: cria/edita plano (nome, preço, benefícios e direito de exportação) |
 | GET | `/catalog/products` | Catálogo da loja; `owned`/`accessUrl` apenas para quem comprou |
 | GET | `/catalog/products/:slug` | Detalhe do serviço |
 | POST/PUT/DELETE | `/catalog/products[/:productId]` | Requer `admin` (serviços com pedidos são desativados, não apagados) |
@@ -109,7 +111,11 @@ Base: `/api/v1`
 | GET | `/orders/admin/all?status=` | Requer `admin`: todos os pedidos com nome/e-mail |
 | PATCH | `/orders/:orderId/status` | Requer `admin`: `pending`, `paid`, `canceled`, `refunded` |
 | GET | `/users` | Requer `admin`: lista de contas com plano |
-| PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano (`free`, `plus`, `pro`, …) |
+| PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano (`free`, `basic`, `pro`) e marca a concessão manual |
+| GET | `/export/capabilities` | Diz se o usuário pode exportar e qual o plano atual |
+| GET | `/export/all` | Exportação completa (requer Basic ou Pro); o FRONT gera PDF/CSV |
+| POST | `/webhooks/payments/:provider` | Webhook normalizado de assinatura/pagamento (idempotente) |
+| GET | `/webhooks/payments/events` | Requer `admin`: últimos eventos recebidos |
 | GET | `/integrations/selic` | SGS 432 (BCB) |
 | GET | `/integrations/cdi` | SGS 4389 (BCB) |
 | GET | `/integrations/ipca` | SGS 433 (BCB), últimos 12 meses |
@@ -118,18 +124,53 @@ Base: `/api/v1`
 
 Integrações usam cache em memória para não sobrecarregar as fontes públicas.
 
+## Planos e exportação
+
+- Níveis vendidos: `free`, `basic` e `pro`. `plus` é o nome antigo do Basic e é migrado
+  automaticamente para `basic` no boot.
+- O direito de exportar fica em `tb_plans.entitlements.exportData` (Free = `false`,
+  Basic/Pro = `true`). O admin pode alterar pelo painel/endpoint de planos.
+- A proteção é dupla: o botão do FRONT fica desabilitado e o endpoint `/export/all` responde
+  `403` para quem não tem o direito. A checagem lê o banco, não o JWT.
+- Assinaturas: `tb_subscriptions` guarda provedor, id externo, plano, status e período.
+  `tb_webhookEvents` garante idempotência por `(provider, providerEventId)`.
+- Webhook normalizado:
+
+```json
+{
+  "eventId": "evt_123",
+  "type": "subscription.activated",
+  "email": "cliente@exemplo.com",
+  "plan": "basic",
+  "currentPeriodStart": "2026-12-08T00:00:00.000Z",
+  "currentPeriodEnd": "2027-01-08T00:00:00.000Z",
+  "externalSubscriptionId": "sub_123"
+}
+```
+
+Tipos aceitos: `subscription.activated`, `subscription.renewed`, `payment.succeeded`,
+`subscription.canceled`, `subscription.expired`, `subscription.revoked`, `payment.refunded` e
+`payment.chargeback`.
+
+Para um provedor real (PerfectPay, Cakto, Stripe), traduza o payload dele para o formato acima
+antes de chamar o endpoint — ou adicione um adaptador em `modules/webhooks`.
+
+
 ## Estrutura
 
 ```
 src/
   config/          env, CORS
+  constants/       planAccess (free/basic/pro, aliases e features)
   domain/schemas/  tb_users, tb_categories, tb_transactions, tb_budgets,
                    tb_goals, tb_projects, tb_tasks, tb_books, tb_videos,
-                   tb_plans, tb_products, tb_orders
+                   tb_plans, tb_products, tb_orders, tb_subscriptions,
+                   tb_webhookEvents
   helpers/         http (respostas, validação), email (Resend/SMTP)
   middleware/      autenticação JWT e requireAdmin
   modules/         auth, users, categories, transactions, budgets, goals,
-                   projects, library, catalog, orders, integrations
+                   projects, library, catalog, orders, integrations,
+                   plans, export, webhooks
   providers/       conexão Mongoose
   router.ts        monta /api/v1
   server.ts        app Express + listen local

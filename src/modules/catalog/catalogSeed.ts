@@ -1,11 +1,59 @@
 import tb_plans from '../../domain/schemas/tb_plans.ts'
 import tb_products from '../../domain/schemas/tb_products.ts'
+import tb_users from '../../domain/schemas/tb_users.ts'
+
+let planMigrationDone = false
+
+/**
+ * Ajustes idempotentes do catálogo de planos:
+ * - `plus` (nome antigo) vira `basic`;
+ * - garante os direitos de exportação (free não, basic/pro sim);
+ * - move contas antigas de `plus` para `basic`.
+ */
+export async function migratePlanCatalog(): Promise<void> {
+  if (planMigrationDone) return
+  planMigrationDone = true
+
+  const [plus, basic] = await Promise.all([
+    tb_plans.findOne({ code: 'plus' }).lean(),
+    tb_plans.findOne({ code: 'basic' }).lean(),
+  ])
+
+  if (plus && !basic) {
+    await tb_plans.updateOne(
+      { id: plus.id },
+      {
+        $set: {
+          code: 'basic',
+          name: 'Basic',
+          tagline: 'Para quem quer exportar, acompanhar de perto e evoluir.',
+          'entitlements.exportData': true,
+        },
+      },
+    )
+  } else if (plus && basic) {
+    await tb_plans.updateOne(
+      { id: plus.id },
+      { $set: { name: 'Plus (legado)', active: false } },
+    )
+  }
+
+  await tb_users.updateMany({ plan: 'plus' }, { $set: { plan: 'basic' } })
+
+  await Promise.all([
+    tb_plans.updateOne({ code: 'free' }, { $set: { 'entitlements.exportData': false } }),
+    tb_plans.updateOne({ code: 'basic' }, { $set: { 'entitlements.exportData': true } }),
+    tb_plans.updateOne({ code: 'pro' }, { $set: { 'entitlements.exportData': true } }),
+  ])
+}
 
 /**
  * Catálogo inicial do Kalisto. Só roda quando as coleções estão vazias,
  * então nada é sobrescrito depois que a curadoria edita os itens.
  */
 export async function ensureCatalogSeed(): Promise<void> {
+  await migratePlanCatalog()
+
   const [planCount, productCount] = await Promise.all([
     tb_plans.countDocuments(),
     tb_products.countDocuments(),
@@ -24,21 +72,24 @@ export async function ensureCatalogSeed(): Promise<void> {
           'Metas, projetos e biblioteca',
           'Simuladores e projeções',
         ],
+        entitlements: { exportData: false },
         highlight: false,
         position: 0,
         active: true,
       },
       {
-        code: 'plus',
-        name: 'Plus',
-        tagline: 'Para quem quer acompanhar de perto a evolução.',
+        code: 'basic',
+        name: 'Basic',
+        tagline: 'Para quem quer exportar, acompanhar de perto e evoluir.',
         priceMonthly: 29.9,
         features: [
           'Tudo do Free',
+          'Exportação completa dos dados em PDF e CSV',
           'Projeções com cenários salvos',
           'Importação de extratos ilimitada',
           'Suporte prioritário por e-mail',
         ],
+        entitlements: { exportData: true },
         highlight: true,
         position: 1,
         active: true,
@@ -49,11 +100,12 @@ export async function ensureCatalogSeed(): Promise<void> {
         tagline: 'Acompanhamento e curadoria personalizada.',
         priceMonthly: 59.9,
         features: [
-          'Tudo do Plus',
+          'Tudo do Basic',
           'Encontro trimestral de acompanhamento',
           'Curadoria de conteúdos por objetivo',
           'Condições especiais em consultorias',
         ],
+        entitlements: { exportData: true },
         highlight: false,
         position: 2,
         active: true,

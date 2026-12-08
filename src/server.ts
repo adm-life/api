@@ -6,6 +6,7 @@ import { corsOriginCallback } from './config/cors.ts'
 import { env } from './config/env.ts'
 import { connectDB } from './providers/mongoose.ts'
 import router from './router.ts'
+import { migratePlanCatalog } from './modules/catalog/catalogSeed.ts'
 
 const app = express()
 
@@ -17,6 +18,7 @@ app.use(express.json({ limit: '2mb' }))
 app.use(async (_req, _res, next) => {
   try {
     await connectDB()
+    await migratePlanCatalog()
     next()
   } catch (error) {
     next(error)
