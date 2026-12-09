@@ -66,7 +66,7 @@ Erro:
 { "success": false, "message": "Descrição do erro" }
 ```
 
-Autenticação: `Authorization: Bearer <token>`. O token carrega `{ sub, role }` e todo acesso é
+Autenticação: `Authorization: Bearer <token>`. O token carrega `{ sub, type }` e todo acesso é
 filtrado por `user_id` no servidor.
 
 ## Endpoints
@@ -104,6 +104,8 @@ Base: `/api/v1`
 | GET | `/catalog/plans` | Planos ativos (`free`, `basic`, `pro`, customizados). Admin usa `?all=1` |
 | GET | `/plan/resources` | Catálogo de recursos (chave + rótulo) |
 | GET | `/plan/access` | Plano e recursos efetivos do usuário logado |
+| POST | `/plan/expire` | Requer `admin`: verifica assinaturas vencidas agora |
+| POST | `/plan/expire-cron` | Cron externo autenticado por `x-webhook-secret` |
 | POST/PUT/DELETE | `/catalog/plans[/:planId]` | Requer `admin`: CRUD de planos e recursos; com usuários, o delete arquiva |
 | GET | `/catalog/products` | Requer login + recurso `store`; `owned`/`accessUrl` apenas para quem comprou |
 | GET | `/catalog/products/:slug` | Requer login + recurso `store` |
@@ -112,9 +114,9 @@ Base: `/api/v1`
 | PATCH | `/orders/:orderId/cancel` | Cancela pedido pendente |
 | GET | `/orders/admin/all?status=` | Requer `admin`: todos os pedidos com nome/e-mail |
 | PATCH | `/orders/:orderId/status` | Requer `admin`: `pending`, `paid`, `canceled`, `refunded` |
-| GET | `/users` | Requer `admin`: lista de contas com plano e status |
-| POST | `/users` | Requer `admin`: cria conta com nome, e-mail, senha, plano e status |
-| PUT | `/users/:userId` | Requer `admin`: atualiza nome, e-mail, senha (opcional), plano e status |
+| GET | `/users` | Requer `admin`: lista de contas com `type`, `plan` e `status` |
+| POST | `/users` | Requer `admin`: cria conta com nome, e-mail, senha, `type`, plano e status |
+| PUT | `/users/:userId` | Requer `admin`: atualiza nome, e-mail, senha (opcional), `type`, plano e status |
 | PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano e marca a concessão manual |
 | PATCH | `/users/:userId/status` | Requer `admin`: ativa/desativa a conta |
 | GET | `/export/capabilities` | Diz se o usuário pode exportar e qual o plano atual |
@@ -138,10 +140,15 @@ Documentação completa da administração, banco, recursos e webhooks: [`docs/A
   projeções, biblioteca, vídeos, loja e exportação). O admin liga/desliga no painel.
 - A proteção é dupla: o botão/tela do FRONT fica bloqueado e a rota da API responde `403` para
   quem não tem o recurso. A checagem lê o banco, não o JWT.
+- Usuário tem `type` (`admin`/`user`). **Admin não paga plano** e tem todos os recursos liberados;
+  webhook e rotina de expiração não rebaixam admin.
+- Assinatura paga vencida: o usuário volta aos recursos do **Free** (continua usando a plataforma,
+  perde só os extras). A rotina `expireOverdueSubscriptions()` roda no boot e a cada 24h em servidor
+  fixo; `POST /plan/expire` (admin) ou `/plan/expire-cron` (segredo) disparam manualmente.
 - Assinaturas: `tb_subscriptions` guarda provedor, id externo, plano, status e período.
   `tb_webhookEvents` garante idempotência por `(provider, providerEventId)`.
-- Administração de usuários: o admin cria/edita contas, troca o plano, ativa/desativa. Conta
-  desativada não loga e o token antigo é recusado no `authMiddleware`.
+- Administração de usuários: o admin cria/edita contas, escolhe o tipo (`admin`/`user`), troca o
+  plano, ativa/desativa. Conta desativada não loga e o token antigo é recusado no `authMiddleware`.
 - Webhook normalizado:
 
 ```json

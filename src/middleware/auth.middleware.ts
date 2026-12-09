@@ -6,7 +6,9 @@ import tb_users from '../domain/schemas/tb_users.ts'
 
 export interface TokenPayload {
   sub: string
-  role: 'user' | 'admin'
+  type?: 'user' | 'admin'
+  /** Compatibilidade com tokens emitidos antes da troca para `type`. */
+  role?: 'user' | 'admin'
 }
 
 declare global {
@@ -38,7 +40,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
 
   try {
-    // O status/role vêm do banco: desativar a conta vale na hora, mesmo com
+    // O status/tipo vêm do banco: desativar a conta vale na hora, mesmo com
     // um token antigo ainda válido.
     const user = await tb_users.findOne({ id: payload.sub }).lean()
     if (!user) {
@@ -50,7 +52,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       return
     }
 
-    req.auth = { sub: user.id, role: user.role }
+    req.auth = { sub: user.id, type: user.type ?? user.role ?? 'user' }
     next()
   } catch (error) {
     next(error)
@@ -66,7 +68,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
 
   try {
     const payload = jwt.verify(token, env.JWT_KEY) as TokenPayload
-    req.auth = { sub: payload.sub, role: payload.role }
+    req.auth = { sub: payload.sub, type: payload.type ?? payload.role ?? 'user' }
   } catch {
     // Token inválido é tratado como visitante; rotas protegidas usam authMiddleware.
   }
@@ -74,7 +76,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (req.auth?.role !== 'admin') {
+  if (req.auth?.type !== 'admin') {
     sendError(res, 403, 'Acesso restrito a administradores.')
     return
   }

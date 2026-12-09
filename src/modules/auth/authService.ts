@@ -11,6 +11,8 @@ export interface PublicUser {
   id: string
   name: string
   email: string
+  type: 'user' | 'admin'
+  /** Espelho legado para clientes antigos. */
   role: 'user' | 'admin'
   plan: string
 }
@@ -20,7 +22,8 @@ interface UserRecord {
   name: string
   email: string
   passwordHash: string
-  role: 'user' | 'admin'
+  type?: 'user' | 'admin'
+  role?: 'user' | 'admin'
   status?: 'active' | 'disabled'
   plan?: string
   resetTokenHash: string | null
@@ -52,21 +55,24 @@ export function toPublicUser(user: {
   id: string
   name: string
   email: string
-  role: 'user' | 'admin'
+  type?: 'user' | 'admin'
+  role?: 'user' | 'admin'
   plan?: string
 }): PublicUser {
+  const type = user.type ?? user.role ?? 'user'
   return {
     id: user.id,
     name: user.name,
     email: user.email,
-    role: user.role,
+    type,
+    role: type,
     plan: normalizePlanCode(user.plan),
   }
 }
 
 function signToken(user: UserRecord): string {
   const options = { expiresIn: env.JWT_EXPIRES_IN } as jwt.SignOptions
-  return jwt.sign({ sub: user.id, role: user.role }, env.JWT_KEY, options)
+  return jwt.sign({ sub: user.id, type: user.type ?? user.role ?? 'user' }, env.JWT_KEY, options)
 }
 
 function hashToken(token: string): string {
@@ -104,7 +110,7 @@ export default class AuthService {
       name: input.name.trim(),
       email,
       passwordHash,
-      role: userCount === 0 ? 'admin' : 'user',
+      type: userCount === 0 ? 'admin' : 'user',
       plan: 'free',
     })
 

@@ -18,13 +18,15 @@ interface UserRecord {
   name: string
   email: string
   passwordHash: string
-  role: 'user' | 'admin'
+  type?: 'user' | 'admin'
+  role?: 'user' | 'admin'
   status?: 'active' | 'disabled'
   plan?: string
   createdAt: Date
 }
 
 const USER_STATUSES = ['active', 'disabled']
+const USER_TYPES = ['user', 'admin']
 
 async function planExists(plan: string): Promise<boolean> {
   if (plan === 'free') return true
@@ -114,11 +116,13 @@ export default class UserController {
     const password = str(req.body['password'])
     const plan = normalizePlanCode(str(req.body['plan']))
     const status = str(req.body['status']) === 'disabled' ? 'disabled' : 'active'
+    const type = str(req.body['type']) === 'admin' ? 'admin' : 'user'
 
     if (name.length < 2) return sendError(res, 400, 'Informe o nome do usuário.')
     if (!isEmail(email)) return sendError(res, 400, 'Informe um e-mail válido.')
     if (password.length < 8) return sendError(res, 400, 'A senha deve ter pelo menos 8 caracteres.')
     if (!(await planExists(plan))) return sendError(res, 400, 'Informe um plano válido.')
+    if (!USER_TYPES.includes(type)) return sendError(res, 400, 'Tipo inválido.')
 
     const existing = await tb_users.findOne({ email }).lean()
     if (existing) return sendError(res, 409, 'Já existe uma conta com este e-mail.')
@@ -128,7 +132,7 @@ export default class UserController {
       name,
       email,
       passwordHash,
-      role: 'user',
+      type,
       status,
       plan,
       manualAccess: plan !== 'free',
@@ -176,6 +180,21 @@ export default class UserController {
       patch['manualAccess'] = plan !== 'free'
       patch['planSource'] = 'admin'
       patch['planUpdatedAt'] = new Date()
+    }
+
+    if ('type' in req.body) {
+      const type = str(req.body['type'])
+      if (!USER_TYPES.includes(type)) return sendError(res, 400, 'Tipo inválido.')
+      if (type === 'user' && userId === req.auth?.sub) {
+        return sendError(res, 400, 'Você não pode remover o próprio acesso de administrador.')
+      }
+      const currentType = (found as unknown as { type?: string; role?: string }).type ??
+        (found as unknown as { role?: string }).role
+      if (currentType === 'admin' && type === 'user') {
+        // Ao virar usuário comum, deixa de ter a liberação implícita de admin.
+        patch['manualAccess'] = false
+      }
+      patch['type'] = type
     }
 
     if ('status' in req.body) {

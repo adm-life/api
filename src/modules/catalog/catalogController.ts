@@ -58,7 +58,7 @@ function parseResources(value: unknown, fallback: PlanResources): PlanResources 
 export default class CatalogController {
   static async listPlans(req: Request, res: Response): Promise<Response> {
     await ensureCatalogSeed()
-    const includeAll = str(req.query['all']) === '1' && req.auth?.role === 'admin'
+    const includeAll = str(req.query['all']) === '1' && req.auth?.type === 'admin'
     const filter = includeAll ? {} : { active: true }
     const plans = await tb_plans.find(filter).sort({ position: 1, priceMonthly: 1 }).lean()
     return sendData(res, plans)
@@ -68,7 +68,7 @@ export default class CatalogController {
     await ensureCatalogSeed()
 
     const userId = authUserId(req)
-    const isAdmin = req.auth?.role === 'admin'
+    const isAdmin = req.auth?.type === 'admin'
     const type = str(req.query['type'])
 
     const filter: Record<string, unknown> = {}
@@ -99,7 +99,7 @@ export default class CatalogController {
 
     const userId = authUserId(req)
     const owned = userId ? (await paidProductIds(userId)).has(found.id) : false
-    const hasAccess = found.price === 0 || owned || req.auth?.role === 'admin'
+    const hasAccess = found.price === 0 || owned || req.auth?.type === 'admin'
 
     const { accessUrl, ...rest } = found
     return sendData(res, { ...rest, accessUrl: hasAccess ? accessUrl : null, owned: hasAccess })

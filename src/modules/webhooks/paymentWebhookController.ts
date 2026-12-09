@@ -148,6 +148,7 @@ async function applyEvent(input: {
       : null
 
   if (!user) throw new Error('Usuário do webhook não encontrado.')
+  const isAdmin = (user.type ?? user.role) === 'admin'
 
   const isActivation = ACTIVATION_EVENTS.includes(type)
   const isCancel = CANCEL_EVENTS.includes(type)
@@ -206,19 +207,21 @@ async function applyEvent(input: {
       })
     }
 
-    await tb_users.updateOne(
-      { id: user.id },
-      {
-        $set: {
-          plan,
-          manualAccess: false,
-          planSource: 'webhook',
-          planUpdatedAt: now,
+    if (!isAdmin) {
+      await tb_users.updateOne(
+        { id: user.id },
+        {
+          $set: {
+            plan,
+            manualAccess: false,
+            planSource: 'webhook',
+            planUpdatedAt: now,
+          },
         },
-      },
-    )
+      )
+    }
 
-    return { plan, status }
+    return { plan: isAdmin ? normalizePlanCode(user.plan) : plan, status }
   }
 
   if (isCancel) {
@@ -229,10 +232,12 @@ async function applyEvent(input: {
       )
     }
     // Mantém o plano até o fim do período pago; o vencimento derruba depois.
-    await tb_users.updateOne(
-      { id: user.id },
-      { $set: { planSource: 'webhook', planUpdatedAt: now } },
-    )
+    if (!isAdmin) {
+      await tb_users.updateOne(
+        { id: user.id },
+        { $set: { planSource: 'webhook', planUpdatedAt: now } },
+      )
+    }
     return { plan: normalizePlanCode(user.plan), status: 'canceled' }
   }
 
@@ -246,7 +251,7 @@ async function applyEvent(input: {
     )
   }
 
-  if (user.manualAccess === true) {
+  if (isAdmin || user.manualAccess === true) {
     return { plan: normalizePlanCode(user.plan), status: 'canceled' }
   }
 

@@ -25,7 +25,11 @@ export default class ExportController {
     const access = await getPlanAccess(userId)
     return sendData(res, {
       plan: access.plan,
+      billingPlan: access.billingPlan,
       planName: access.planName,
+      isPaid: access.isPaid,
+      isAdmin: access.isAdmin,
+      expired: access.expired,
       canExport: access.canExport,
       resources: access.resources,
       formats: ['pdf', 'csv'],
@@ -76,7 +80,8 @@ export default class ExportController {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: user.role,
+        type: user.type ?? user.role ?? 'user',
+        role: user.type ?? user.role ?? 'user',
         plan: normalizePlanCode(user.plan),
         createdAt: user.createdAt,
       },

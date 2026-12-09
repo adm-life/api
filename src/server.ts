@@ -7,6 +7,8 @@ import { env } from './config/env.ts'
 import { connectDB } from './providers/mongoose.ts'
 import router from './router.ts'
 import { migratePlanCatalog } from './modules/catalog/catalogSeed.ts'
+import { migrateUserTypes } from './modules/users/userMigration.ts'
+import { expireOverdueSubscriptions } from './modules/plans/subscriptionExpirationService.ts'
 
 const app = express()
 
@@ -19,6 +21,7 @@ app.use(async (_req, _res, next) => {
   try {
     await connectDB()
     await migratePlanCatalog()
+    await migrateUserTypes()
     next()
   } catch (error) {
     next(error)
@@ -56,7 +59,20 @@ const isServerless = Boolean(process.env['VERCEL'])
 
 if (!isServerless) {
   connectDB()
-    .then(() => {
+    .then(async () => {
+      await migratePlanCatalog()
+      await migrateUserTypes()
+      // Verificação de validade no boot + uma vez por dia (dev/servidor fixo).
+      void expireOverdueSubscriptions().catch((error) => {
+        console.error('[assinaturas] falha na verificação inicial:', error)
+      })
+      const day = 24 * 60 * 60 * 1000
+      setInterval(() => {
+        void expireOverdueSubscriptions().catch((error) => {
+          console.error('[assinaturas] falha na verificação diária:', error)
+        })
+      }, day)
+
       app.listen(env.PORT, () => {
         console.log(`🚀 Kalisto API em http://localhost:${env.PORT}/api/v1`)
       })

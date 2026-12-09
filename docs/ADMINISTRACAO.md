@@ -25,7 +25,7 @@ liberados por plano e do controle de usuários. Vale para a API (`API/`) e para 
 | `name` | string | nome |
 | `email` | string | único, minúsculo |
 | `passwordHash` | string | bcrypt |
-| `role` | `user` \| `admin` | admin só como permissão interna |
+| `type` | `user` \| `admin` | admin não paga plano e tem todos os recursos; `role` antigo é migrado para cá |
 | `status` | `active` \| `disabled` | desativado não loga e o token antigo é recusado |
 | `plan` | string | código do plano (`free`, `basic`, `pro` ou plano customizado) |
 | `manualAccess` | boolean | liberação manual do admin; sobrevive a assinatura vencida |
@@ -107,14 +107,14 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
    - token inválido/expirado → 401;
    - usuário inexistente → 401;
    - `status = disabled` → 403 “Conta desativada”.
-   O `role` usado nas permissões vem do banco, não do token.
+   O `type` usado nas permissões vem do banco, não do token.
 2. `getPlanAccess(userId)` resolve:
    - plano normalizado (`plus` → `basic`);
    - `resources` do plano, preenchendo chaves ausentes com os padrões;
    - assinatura mais recente e validade;
    - `manualAccess`.
 3. `requirePlanResource(resource)` bloqueia com 403 quando o recurso está `false`.
-   - `allowAdmin` é `true` por padrão; a exportação usa `false`.
+   - `allowAdmin` é `true` por padrão: administrador nunca paga e acessa todos os recursos.
 4. Rotas protegidas:
    - `/transactions` → `transactions`
    - `/budgets` → `budgets`
@@ -134,6 +134,20 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
   Enquanto o acesso carrega, não bloqueia (evita piscar); a API continua validando.
 - `Admin` usa `GET /plan/resources` para montar os switches de recursos do plano.
 
+### Admin e vencimento de assinatura
+
+- **Admin** (`type = admin`): `getPlanAccess()` devolve todos os recursos, `isAdmin = true`,
+  `canExport = true`. O webhook não altera o plano do admin; a rotina diária ignora admin.
+- **Usuário comum com plano pago**:
+  - assinatura válida **ou** `manualAccess = true` → recursos do plano;
+  - assinatura vencida/ausente → `plan = free`, `expired = true` e recursos do **Free**. O usuário
+    continua usando a plataforma, mas perde os extras do plano pago.
+- **Rotina diária** `expireOverdueSubscriptions()`:
+  - roda no boot e a cada 24h em servidor fixo (`server.ts`);
+  - `POST /plan/expire` (admin) e `POST /plan/expire-cron` (segredo) permitem disparo manual/cron;
+  - rebaixa para Free quem venceu além da tolerância de 24h, preservando admin e `manualAccess`;
+  - atualiza as assinaturas vencidas para `unpaid`.
+
 ## 4. Endpoints
 
 ### Planos
@@ -146,6 +160,8 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
 | DELETE | `/catalog/plans/:planId` | admin; com usuários = arquiva (`active:false`), sem usuários = exclui |
 | GET | `/plan/resources` | público (rótulos) |
 | GET | `/plan/access` | autenticado (plano + recursos efetivos) |
+| POST | `/plan/expire` | admin: executa a verificação de assinaturas agora |
+| POST | `/plan/expire-cron` | cron externo: mesmo efeito, autenticado por `x-webhook-secret` |
 
 `DELETE` nunca exclui o plano `free`. O código do plano não muda após a criação.
 
@@ -153,9 +169,9 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| GET | `/users` | lista com `status`, `plan`, `role`, `createdAt` |
-| POST | `/users` | cria conta (nome, e-mail, senha, plano, status) e categorias padrão |
-| PUT | `/users/:userId` | atualiza nome, e-mail, senha (opcional), plano e status |
+| GET | `/users` | lista com `status`, `plan`, `type`, `createdAt` |
+| POST | `/users` | cria conta (nome, e-mail, senha, tipo, plano, status) e categorias padrão |
+| PUT | `/users/:userId` | atualiza nome, e-mail, senha (opcional), tipo, plano e status |
 | PATCH | `/users/:userId/plan` | troca só o plano |
 | PATCH | `/users/:userId/status` | ativa/desativa |
 | GET | `/users/me` | perfil autenticado |
@@ -163,8 +179,9 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
 | PUT | `/users/me/password` | própria senha |
 | DELETE | `/users/me` | exclui a própria conta e os dados |
 
-Regras: e-mail único; senha mínima de 8; admin não desativa a própria conta; conta desativada
-não loga e perde acesso imediato mesmo com token antigo.
+Regras: e-mail único; senha mínima de 8; admin não desativa nem remove o próprio acesso de
+administrador; conta desativada não loga e perde acesso imediato mesmo com token antigo. Admin
+(`type=admin`) não paga plano e tem todos os recursos liberados.
 
 ### Exportação
 
@@ -205,6 +222,9 @@ Tipos:
 O campo `plan` do webhook pode ser `basic`, `pro` ou qualquer plano customizado cadastrado em
 `tb_plans` (exceto `free`, que não é ativado por webhook).
 
+Se o usuário encontrado for `type=admin`, a assinatura é registrada mas o plano/acesso do admin
+não é alterado: admin nunca paga e nunca perde recursos por webhook.
+
 O evento é registrado antes de aplicar. Falha de aplicação deixa `processedAt=null` e uma nova
 entrega do mesmo `eventId` tenta de novo. `GET /webhooks/payments/events` (admin) lista os últimos
 eventos para diagnóstico.
@@ -230,13 +250,18 @@ Cards de topo: total de usuários, ativos, desativados e planos ativos.
 - Ativar/desativar: botão de energia na linha.
 - Excluir: se houver usuários, arquiva; se não, remove.
 - `free` não pode ser excluído.
+- **Verificar assinaturas**: executa `POST /plan/expire` na hora e mostra quantas contas voltaram
+  ao Free (admins e liberações manuais são preservados).
 
 ### Usuários
 
-- “Novo usuário”: nome, e-mail, senha inicial, plano e status.
-- Editar: nome, e-mail, senha opcional, plano e status.
+- “Novo usuário”: nome, e-mail, senha inicial, **tipo** (`Usuário comum`/`Administrador`), plano e
+  status.
+- Editar: nome, e-mail, senha opcional, tipo, plano e status.
+- O próprio admin não pode remover o próprio tipo de administrador nem se desativar.
+- Admin não paga plano e tem todos os recursos; o tipo é o campo `type` do usuário.
 - Troca rápida de plano no seletor da linha.
-- Ativar/desativar com um clique; o próprio admin não pode se desativar.
+- Ativar/desativar com um clique.
 - Desativado: login retorna “Conta desativada” e tokens antigos recebem 403.
 
 ## 6. Exportação (PDF/CSV)
@@ -244,8 +269,9 @@ Cards de topo: total de usuários, ativos, desativados e planos ativos.
 Página `/exportar`:
 
 - **Free**: botões desabilitados e aviso de upgrade.
-- **Basic/Pro**: baixa PDF completo (seções) ou CSV completo (coluna `secao`).
-- `assertCanExport(plan)` é chamado dentro das funções de geração, além do botão e da API.
+- **Basic/Pro/Admin**: baixa PDF completo (seções) ou CSV completo (coluna `secao`).
+- `assertCanExport(plan, allowed)` é chamado dentro das funções de geração, além do botão e da API.
+- Usuário com plano pago vencido cai para o Free e perde a exportação até regularizar.
 
 Conteúdo: conta, categorias, lançamentos, orçamentos, metas, projetos/tarefas, compras e
 assinatura. As exportações antigas de Excel/PDF do Painel e de Lançamentos também passam pelo
@@ -258,9 +284,12 @@ mesmo gate.
   - move usuários `plus` para `basic`;
   - converte `entitlements.exportData` em `resources`;
   - preenche todos os recursos e remove o campo antigo.
+- `migrateUserTypes()` converte o antigo `role` em `type` (`admin`/`user`) e remove `role`.
+- `expireOverdueSubscriptions()` roda no boot e a cada 24h em servidor fixo; em serverless, use
+  `POST /plan/expire-cron` (cron externo) com `PAYMENT_WEBHOOK_SECRET`.
 - `PAYMENT_WEBHOOK_SECRET` deve ser definido em produção.
-- O primeiro usuário cadastrado vira `admin`; o dono (`pedroorf@gmail.com`) está no `pro` com
-  `manualAccess=true`.
+- O primeiro usuário cadastrado vira `admin` (`type=admin`); o dono (`pedroorf@gmail.com`) está no
+  `pro` com `manualAccess=true` e tipo admin.
 
 ## 8. Arquivos principais
 
@@ -268,15 +297,17 @@ API:
 
 ```
 src/constants/planAccess.ts                 catálogo de recursos e defaults
-src/domain/schemas/tb_users.ts              status, plan, manualAccess
+src/domain/schemas/tb_users.ts              type, status, plan, manualAccess
 src/domain/schemas/tb_plans.ts              resources
 src/domain/schemas/tb_subscriptions.ts      assinaturas
 src/domain/schemas/tb_webhookEvents.ts      idempotência
-src/middleware/auth.middleware.ts           JWT + status no banco
+src/middleware/auth.middleware.ts           JWT + type/status no banco
 src/modules/plans/planAccessService.ts      getPlanAccess/requirePlanResource
-src/modules/plans/planRouter.ts             /plan/resources, /plan/access
+src/modules/plans/planRouter.ts             /plan/resources, /plan/access, /plan/expire
+src/modules/plans/subscriptionExpirationService.ts  rotina diária
 src/modules/catalog/catalogController.ts    CRUD de planos e produtos
-src/modules/users/userController.ts         CRUD/status de usuários
+src/modules/users/userController.ts         CRUD/type/status de usuários
+src/modules/users/userMigration.ts          role → type
 src/modules/export/exportController.ts      exportação completa
 src/modules/webhooks/paymentWebhookController.ts  webhook normalizado
 ```
@@ -302,6 +333,9 @@ src/types.ts                                contratos de plano/recurso
 - Admin desliga um recurso: `GET /plan/access` reflete `false`, a rota protegida mostra a tela de
   upgrade e a API responde 403.
 - Admin cria usuário, desativa (login e token antigo bloqueados), reativa e troca o plano.
+- Admin cria usuário com `type=admin`: ele não paga e acessa todos os recursos, em qualquer plano.
+- Assinatura vencida: `GET /plan/access` retorna `plan=free`, `expired=true` e recursos do Free; a
+  plataforma continua acessível. A rotina diária rebaixa o plano salvo para Free.
 - Admin cria plano customizado, atribui a um usuário, exclui (arquiva) e confere os recursos.
-- Webhook: ativa, duplica, cancela, expira e reenvia evento não processado.
+- Webhook: ativa, duplica, cancela, expira e reenvia evento não processado; admin não é alterado.
 - `tsc`, build e testes da API sem erros.

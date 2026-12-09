@@ -16,9 +16,15 @@ import {
 const GRACE_MS = 24 * 60 * 60 * 1000
 
 export interface PlanAccess {
+  /** Plano efetivo para acesso (vira `free` quando a assinatura paga venceu). */
   plan: string
+  /** Plano salvo no usuário (pode ser pago mesmo com acesso efetivo free). */
+  billingPlan: string
   planName: string | null
   isPaid: boolean
+  isAdmin: boolean
+  /** Assinatura paga vencida/ausente: perdeu os extras, manteve a plataforma. */
+  expired: boolean
   resources: PlanResources
   canExport: boolean
   source: 'default' | 'admin' | 'webhook' | 'unknown'
@@ -46,17 +52,32 @@ function denyAll(resources: PlanResources): PlanResources {
   return denied
 }
 
+function allowAll(resources: PlanResources): PlanResources {
+  const allowed = { ...resources }
+  for (const key of Object.keys(allowed) as PlanResource[]) allowed[key] = true
+  return allowed
+}
+
 /**
- * Resolve o acesso do usuário a partir do plano salvo e da assinatura mais
- * recente. O banco é a fonte — nunca o token JWT (que pode estar velho).
+ * Resolve o acesso do usuário a partir do tipo (admin/user), do plano salvo e
+ * da assinatura mais recente. O banco é a fonte — nunca o token JWT.
+ *
+ * Regras:
+ * - Admin nunca paga e tem todos os recursos liberados.
+ * - Assinatura paga válida (ou liberação manual) → recursos do plano.
+ * - Assinatura vencida/ausente → volta para os recursos do FREE: o usuário
+ *   continua usando a plataforma, mas perde os extras do plano.
  */
 export async function getPlanAccess(userId: string): Promise<PlanAccess> {
   const user = await tb_users.findOne({ id: userId }).lean()
   if (!user) {
     return {
       plan: 'free',
+      billingPlan: 'free',
       planName: null,
       isPaid: false,
+      isAdmin: false,
+      expired: false,
       resources: denyAll(defaultResourcesForPlan('free')),
       canExport: false,
       source: 'unknown',
@@ -65,28 +86,70 @@ export async function getPlanAccess(userId: string): Promise<PlanAccess> {
     }
   }
 
-  const plan = normalizePlanCode(user.plan)
-  const planDoc = await tb_plans.findOne({ code: plan }).lean()
-  const fallback = defaultResourcesForPlan(plan)
-  let resources = fillPlanResources(planDoc?.resources, fallback)
+  const isAdmin = (user.type ?? user.role) === 'admin'
+  const billingPlan = normalizePlanCode(user.plan)
 
-  const subscription = await tb_subscriptions
-    .findOne({ userId })
-    .sort({ createdAt: -1 })
-    .lean()
+  const [planDoc, freePlanDoc, subscription] = await Promise.all([
+    tb_plans.findOne({ code: billingPlan }).lean(),
+    tb_plans.findOne({ code: 'free' }).lean(),
+    tb_subscriptions.findOne({ userId }).sort({ createdAt: -1 }).lean(),
+  ])
 
-  const paid = isPaidPlan(plan)
-  if (paid && subscription && user.manualAccess !== true && !subscriptionGrantsAccess(subscription)) {
-    // Assinatura vencida: corta todos os recursos pagos até regularizar.
-    resources = denyAll(resources)
+  const freeResources = fillPlanResources(
+    freePlanDoc?.resources,
+    defaultResourcesForPlan('free'),
+  )
+  const planResources = fillPlanResources(
+    planDoc?.resources,
+    defaultResourcesForPlan(billingPlan),
+  )
+
+  if (isAdmin) {
+    return {
+      plan: billingPlan,
+      billingPlan,
+      planName: planDoc?.name ?? null,
+      isPaid: true,
+      isAdmin: true,
+      expired: false,
+      resources: allowAll(planResources),
+      canExport: true,
+      source: 'admin',
+      subscriptionStatus: subscription?.status ?? null,
+      currentPeriodEnd: subscription?.currentPeriodEnd ?? null,
+    }
   }
 
+  const paid = isPaidPlan(billingPlan)
+  const manual = user.manualAccess === true
+  const validSubscription = subscriptionGrantsAccess(subscription)
+
+  if (!paid || manual || validSubscription) {
+    return {
+      plan: billingPlan,
+      billingPlan,
+      planName: planDoc?.name ?? null,
+      isPaid: paid,
+      isAdmin: false,
+      expired: false,
+      resources: planResources,
+      canExport: planResources.exportData === true,
+      source: user.planSource ?? 'default',
+      subscriptionStatus: subscription?.status ?? null,
+      currentPeriodEnd: subscription?.currentPeriodEnd ?? null,
+    }
+  }
+
+  // Plano pago sem pagamento válido: mantém a plataforma (free), perde extras.
   return {
-    plan,
-    planName: planDoc?.name ?? null,
-    isPaid: paid,
-    resources,
-    canExport: resources.exportData === true,
+    plan: 'free',
+    billingPlan,
+    planName: 'Free',
+    isPaid: false,
+    isAdmin: false,
+    expired: true,
+    resources: freeResources,
+    canExport: freeResources.exportData === true,
     source: user.planSource ?? 'default',
     subscriptionStatus: subscription?.status ?? null,
     currentPeriodEnd: subscription?.currentPeriodEnd ?? null,
@@ -110,7 +173,7 @@ export function requirePlanResource(resource: PlanResource, options: { allowAdmi
         sendError(res, 401, 'Sessão inválida.')
         return
       }
-      if (allowAdmin && req.auth?.role === 'admin') {
+      if (allowAdmin && req.auth?.type === 'admin') {
         next()
         return
       }

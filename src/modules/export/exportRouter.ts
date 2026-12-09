@@ -9,6 +9,6 @@ const router = express.Router()
 router.use(authMiddleware)
 
 router.get('/capabilities', asyncHandler(ExportController.capabilities))
-router.get('/all', requirePlanResource('exportData', { allowAdmin: false }), asyncHandler(ExportController.all))
+router.get('/all', requirePlanResource('exportData'), asyncHandler(ExportController.all))
 
 export default router
