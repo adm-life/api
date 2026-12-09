@@ -77,8 +77,10 @@ Base: `/api/v1`
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| POST | `/auth/register` | Cria usuário (o primeiro vira `admin`) e 13 categorias padrão |
-| POST | `/auth/login` | Retorna `{ token, user }` |
+| POST | `/auth/register` | Cria conta `inactive` no Free e envia link de confirmação (30 min) |
+| POST | `/auth/verify-email` | Ativa a conta pelo código do link e retorna `{ token, user }` |
+| POST | `/auth/resend-verification` | Reenvia o link (resposta genérica, sem revelar contas) |
+| POST | `/auth/login` | Retorna `{ token, user }`; bloqueia conta não confirmada/inativa/bloqueada |
 | POST | `/auth/forgot-password` | Gera token de 1h e envia e-mail |
 | POST | `/auth/reset-password` | Redefine a senha |
 | GET | `/users/me` | Perfil autenticado |
@@ -121,7 +123,7 @@ Base: `/api/v1`
 | PUT | `/users/:userId` | Requer `admin`: atualiza nome, e-mail, senha (opcional), `type`, plano e status |
 | PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano e marca a concessão manual |
 | PATCH | `/users/:userId/password` | Requer `admin`: redefine a senha (suporte/emergência) |
-| PATCH | `/users/:userId/status` | Requer `admin`: ativa/desativa a conta |
+| PATCH | `/users/:userId/status` | Requer `admin`: ativa (`active`), inativa (`inactive`) ou bloqueia (`blocked`) |
 | GET | `/export/capabilities` | Diz se o usuário pode exportar e qual o plano atual |
 | GET | `/export/all` | Exportação completa (requer Basic ou Pro); o FRONT gera PDF/CSV |
 | POST | `/webhooks/payments/:provider` | Webhook normalizado de assinatura/pagamento (idempotente) |

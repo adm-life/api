@@ -44,6 +44,26 @@ function resetPasswordHtml(name: string, url: string): string {
   </div>`
 }
 
+function emailVerificationHtml(name: string, url: string): string {
+  return `
+  <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px;color:#0f172a">
+    <div style="font-size:20px;font-weight:700;color:#0e7c66;margin-bottom:24px">Kalisto</div>
+    <h1 style="font-size:22px;margin:0 0 12px">Confirme seu e-mail</h1>
+    <p style="font-size:14px;line-height:1.6;color:#475569">
+      Olá, ${name}. Falta pouco para ativar sua conta no Kalisto.
+      Clique no botão abaixo para confirmar seu e-mail. O link vale por 30 minutos e só pode ser usado uma vez.
+    </p>
+    <p style="margin:28px 0">
+      <a href="${url}" style="background:#0e7c66;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:600">
+        Confirmar e-mail
+      </a>
+    </p>
+    <p style="font-size:12px;color:#94a3b8">
+      Se você não criou essa conta, ignore este e-mail — nada será ativado.
+    </p>
+  </div>`
+}
+
 async function sendWithResend(to: string, subject: string, html: string): Promise<void> {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -79,6 +99,33 @@ export async function sendPasswordResetEmail(
     // Sem provedor configurado: em desenvolvimento exibimos o link no log para permitir o teste do fluxo.
     if (!isProduction) {
       console.log(`[recuperação de senha] ${to} -> ${resetUrl}`)
+    }
+    return { delivered: false }
+  }
+
+  await transport.sendMail({ from: env.SMTP_FROM, to, subject, html })
+  return { delivered: true }
+}
+
+export async function sendEmailVerificationEmail(
+  to: string,
+  name: string,
+  verificationUrl: string,
+): Promise<{ delivered: boolean }> {
+  const subject = 'Confirme seu e-mail — Kalisto'
+  const html = emailVerificationHtml(name, verificationUrl)
+
+  if (hasResend()) {
+    await sendWithResend(to, subject, html)
+    return { delivered: true }
+  }
+
+  const transport = getTransport()
+
+  if (!transport) {
+    // Sem provedor configurado: em desenvolvimento exibimos o link no log para permitir o teste do fluxo.
+    if (!isProduction) {
+      console.log(`[confirmação de e-mail] ${to} -> ${verificationUrl}`)
     }
     return { delivered: false }
   }

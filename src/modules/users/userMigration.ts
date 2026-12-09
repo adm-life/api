@@ -35,6 +35,23 @@ export async function migrateUserTypes(): Promise<void> {
   }
 
   await syncAdminEmails()
+
+  // Status antigo `disabled` passa a se chamar `blocked`.
+  const blocked = await tb_users.collection.updateMany({ status: 'disabled' }, { $set: { status: 'blocked' } })
+  if (blocked.modifiedCount > 0) {
+    console.log(`[usuarios] ${blocked.modifiedCount} conta(s) migrada(s) de disabled para blocked.`)
+  }
+
+  // Contas criadas antes da confirmação de e-mail já usavam o sistema:
+  // marcamos como verificadas apenas quem ainda não tem o campo (nunca os
+  // novos cadastros, que nascem com `emailVerified: false`).
+  const legacy = await tb_users.collection.updateMany(
+    { emailVerified: { $exists: false } },
+    { $set: { emailVerified: true } },
+  )
+  if (legacy.modifiedCount > 0) {
+    console.log(`[usuarios] ${legacy.modifiedCount} conta(s) antiga(s) marcada(s) como e-mail confirmado.`)
+  }
 }
 
 async function syncAdminEmails(): Promise<void> {
@@ -48,6 +65,7 @@ async function syncAdminEmails(): Promise<void> {
     const patch: Record<string, unknown> = {}
     if (user.type !== 'admin') patch['type'] = 'admin'
     if (user.status !== 'active') patch['status'] = 'active'
+    if (user.emailVerified !== true) patch['emailVerified'] = true
     if (normalizePlanCode(user.plan) === 'free') {
       patch['plan'] = 'pro'
       patch['manualAccess'] = true

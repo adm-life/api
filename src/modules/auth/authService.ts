@@ -1,10 +1,14 @@
 import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 import jwt from 'jsonwebtoken'
-import { env } from '../../config/env.ts'
+import { env, isProduction } from '../../config/env.ts'
 import tb_users from '../../domain/schemas/tb_users.ts'
 import tb_categories from '../../domain/schemas/tb_categories.ts'
-import { sendPasswordResetEmail } from '../../helpers/email.ts'
+import {
+  isEmailConfigured,
+  sendEmailVerificationEmail,
+  sendPasswordResetEmail,
+} from '../../helpers/email.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
 import { isAdminEmail } from '../users/adminEmails.ts'
 
@@ -16,6 +20,23 @@ export interface PublicUser {
   /** Espelho legado para clientes antigos. */
   role: 'user' | 'admin'
   plan: string
+  emailVerified: boolean
+  status: 'active' | 'inactive' | 'blocked'
+}
+
+/** Erro de acesso com código estável para o front decidir o que mostrar. */
+export class AccessError extends Error {
+  status: number
+  code: string
+  details: Record<string, unknown>
+
+  constructor(status: number, message: string, code: string, details: Record<string, unknown> = {}) {
+    super(message)
+    this.name = 'AccessError'
+    this.status = status
+    this.code = code
+    this.details = details
+  }
 }
 
 interface UserRecord {
@@ -25,7 +46,10 @@ interface UserRecord {
   passwordHash: string
   type?: 'user' | 'admin'
   role?: 'user' | 'admin'
-  status?: 'active' | 'disabled'
+  status?: 'active' | 'inactive' | 'blocked'
+  emailVerified?: boolean
+  emailVerificationTokenHash?: string | null
+  emailVerificationExpires?: Date | null
   plan?: string
   resetTokenHash: string | null
   resetTokenExpires: Date | null
@@ -59,6 +83,8 @@ export function toPublicUser(user: {
   type?: 'user' | 'admin'
   role?: 'user' | 'admin'
   plan?: string
+  emailVerified?: boolean
+  status?: 'active' | 'inactive' | 'blocked'
 }): PublicUser {
   const type = user.type ?? user.role ?? 'user'
   return {
@@ -68,6 +94,8 @@ export function toPublicUser(user: {
     type,
     role: type,
     plan: normalizePlanCode(user.plan),
+    emailVerified: user.emailVerified !== false,
+    status: user.status === 'blocked' ? 'blocked' : user.status === 'inactive' ? 'inactive' : 'active',
   }
 }
 
@@ -98,13 +126,50 @@ export interface AuthResult {
   user: PublicUser
 }
 
+export interface RegisterResult {
+  user: PublicUser
+  message: string
+  /** true quando o provedor de e-mail aceitou o envio. */
+  verificationSent: boolean
+  /** Só em desenvolvimento, para testar o fluxo sem provedor configurado. */
+  verificationUrl: string | null
+}
+
+const VERIFICATION_TTL_MS = 30 * 60 * 1000
+
+function buildVerificationUrl(token: string): string {
+  return `${env.APP_URL.replace(/\/$/, '')}/validate?token=${token}`
+}
+
+/**
+ * Remove códigos de confirmação vencidos. O código vale 30 minutos e deixa de
+ * existir no banco; um novo só é emitido quando o usuário pede o reenvio.
+ */
+export async function clearExpiredEmailVerificationTokens(): Promise<number> {
+  const result = await tb_users.updateMany(
+    { emailVerificationExpires: { $lte: new Date() } },
+    { $set: { emailVerificationTokenHash: null, emailVerificationExpires: null } },
+  )
+  return result.modifiedCount
+}
+
 export default class AuthService {
-  static async register(input: { name: string; email: string; password: string }): Promise<AuthResult> {
+  static async register(input: { name: string; email: string; password: string }): Promise<RegisterResult> {
     const email = input.email.toLowerCase().trim()
     const existing = await tb_users.findOne({ email }).lean()
     if (existing) throw new Error('Já existe uma conta com este e-mail.')
 
+    // Sem provedor de e-mail em produção, a conta ficaria sem como ser ativada.
+    // Melhor avisar antes de criar do que deixar o usuário preso.
+    if (isProduction && !isEmailConfigured()) {
+      throw new Error('O envio de e-mails está indisponível no momento. Tente novamente em alguns instantes.')
+    }
+
     const passwordHash = await bcrypt.hash(input.password, 10)
+    const verificationToken = crypto.randomBytes(32).toString('hex')
+    const verificationExpires = new Date(Date.now() + VERIFICATION_TTL_MS)
+
+    await clearExpiredEmailVerificationTokens()
 
     // Cadastro público nunca cria administrador: a promoção é feita somente
     // pela lista ADMIN_EMAILS ou pelo painel de gestão.
@@ -114,13 +179,107 @@ export default class AuthService {
       passwordHash,
       type: isAdminEmail(email) ? 'admin' : 'user',
       plan: isAdminEmail(email) ? 'pro' : 'free',
+      status: 'inactive',
+      emailVerified: false,
+      emailVerificationTokenHash: hashToken(verificationToken),
+      emailVerificationExpires: verificationExpires,
       ...(isAdminEmail(email) ? { manualAccess: true, planSource: 'admin' as const, planUpdatedAt: new Date() } : {}),
     })
 
     const user = created.toObject() as unknown as UserRecord
     await seedDefaultCategories(user.id)
 
-    return { token: signToken(user), user: toPublicUser(user) }
+    const verificationUrl = buildVerificationUrl(verificationToken)
+    let verificationSent = false
+    try {
+      const result = await sendEmailVerificationEmail(user.email, user.name, verificationUrl)
+      verificationSent = result.delivered
+    } catch (error) {
+      console.error('[cadastro] falha ao enviar confirmação de e-mail:', error)
+    }
+
+    return {
+      user: toPublicUser(user),
+      message: verificationSent
+        ? 'Conta criada. Enviamos um link de confirmação para o seu e-mail.'
+        : 'Conta criada. Use o botão de reenviar para receber o link de confirmação.',
+      verificationSent,
+      verificationUrl: verificationSent || isProduction ? null : verificationUrl,
+    }
+  }
+
+  static async verifyEmail(token: string): Promise<AuthResult> {
+    const tokenHash = hashToken(token)
+    const found = await tb_users
+      .findOne({
+        emailVerificationTokenHash: tokenHash,
+        emailVerificationExpires: { $gt: new Date() },
+      })
+      .lean()
+
+    if (!found) {
+      // Se o código existia mas venceu, apaga o registro na hora.
+      await tb_users.updateOne(
+        { emailVerificationTokenHash: tokenHash },
+        { $set: { emailVerificationTokenHash: null, emailVerificationExpires: null } },
+      )
+      throw new Error('Link de confirmação inválido ou expirado. Peça um novo e-mail.')
+    }
+
+    const user = found as unknown as UserRecord
+    if (user.status === 'blocked') {
+      throw new AccessError(403, 'Conta bloqueada. Fale com o suporte.', 'ACCOUNT_BLOCKED')
+    }
+
+    await tb_users.updateOne(
+      { id: user.id },
+      {
+        $set: { emailVerified: true, status: 'active', emailVerificationTokenHash: null, emailVerificationExpires: null },
+      },
+    )
+
+    const confirmed: UserRecord = { ...user, emailVerified: true, status: 'active' }
+    return { token: signToken(confirmed), user: toPublicUser(confirmed) }
+  }
+
+  static async resendVerification(
+    emailInput: string,
+  ): Promise<{ sent: boolean; verificationUrl: string | null }> {
+    const email = emailInput.toLowerCase().trim()
+    const found = await tb_users.findOne({ email }).lean()
+
+    // Resposta genérica: não revela se o e-mail existe nem se já foi confirmado.
+    // Só não reenvia para conta bloqueada ou já confirmada.
+    if (!found || found.emailVerified === true || found.status === 'blocked') {
+      return { sent: false, verificationUrl: null }
+    }
+
+    await clearExpiredEmailVerificationTokens()
+
+    const user = found as unknown as UserRecord
+    const verificationToken = crypto.randomBytes(32).toString('hex')
+    const verificationExpires = new Date(Date.now() + VERIFICATION_TTL_MS)
+
+    await tb_users.updateOne(
+      { id: user.id },
+      {
+        $set: {
+          emailVerificationTokenHash: hashToken(verificationToken),
+          emailVerificationExpires: verificationExpires,
+        },
+      },
+    )
+
+    const verificationUrl = buildVerificationUrl(verificationToken)
+    let delivered = false
+    try {
+      const result = await sendEmailVerificationEmail(user.email, user.name, verificationUrl)
+      delivered = result.delivered
+    } catch (error) {
+      console.error('[confirmação] falha ao reenviar e-mail:', error)
+    }
+
+    return { sent: delivered, verificationUrl: delivered || isProduction ? null : verificationUrl }
   }
 
   static async login(input: { email: string; password: string }): Promise<AuthResult> {
@@ -131,7 +290,20 @@ export default class AuthService {
     const user = found as unknown as UserRecord
     const matches = await bcrypt.compare(input.password, user.passwordHash)
     if (!matches) throw new Error('E-mail ou senha incorretos.')
-    if (user.status === 'disabled') throw new Error('Conta desativada. Fale com o suporte.')
+    if (user.status === 'blocked') {
+      throw new AccessError(403, 'Conta bloqueada. Fale com o suporte.', 'ACCOUNT_BLOCKED')
+    }
+    if (user.emailVerified === false) {
+      throw new AccessError(
+        403,
+        'Confirme seu e-mail para entrar. Enviamos um link com validade de 30 minutos.',
+        'EMAIL_NOT_VERIFIED',
+        { email: user.email },
+      )
+    }
+    if (user.status === 'inactive') {
+      throw new AccessError(403, 'Sua conta está inativa. Fale com o suporte.', 'ACCOUNT_INACTIVE')
+    }
 
     // Garante a promoção imediata de e-mails administrativos mesmo em processo
     // serverless já aquecido (a migração pode ter rodado antes da conta existir).
@@ -139,6 +311,7 @@ export default class AuthService {
       const currentPlan = normalizePlanCode(user.plan)
       const promotedPlan = currentPlan === 'free' ? 'pro' : currentPlan
       const patch: Record<string, unknown> = { type: 'admin' }
+      if (user.emailVerified !== true) patch['emailVerified'] = true
       if (promotedPlan !== currentPlan) {
         patch['plan'] = 'pro'
         patch['manualAccess'] = true

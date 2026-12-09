@@ -1,7 +1,12 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 
-export function sendError(res: Response, status: number, message: string): Response {
-  return res.status(status).json({ success: false, message })
+export function sendError(
+  res: Response,
+  status: number,
+  message: string,
+  extra: Record<string, unknown> = {},
+): Response {
+  return res.status(status).json({ success: false, message, ...extra })
 }
 
 export function sendData<T>(res: Response, data: T, status = 200): Response {

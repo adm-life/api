@@ -9,6 +9,7 @@ import router from './router.ts'
 import { migratePlanCatalog } from './modules/catalog/catalogSeed.ts'
 import { migrateUserTypes } from './modules/users/userMigration.ts'
 import { expireOverdueSubscriptions } from './modules/plans/subscriptionExpirationService.ts'
+import { clearExpiredEmailVerificationTokens } from './modules/auth/authService.ts'
 
 const app = express()
 
@@ -66,10 +67,16 @@ if (!isServerless) {
       void expireOverdueSubscriptions().catch((error) => {
         console.error('[assinaturas] falha na verificação inicial:', error)
       })
+      void clearExpiredEmailVerificationTokens().catch((error) => {
+        console.error('[confirmação] falha na limpeza inicial:', error)
+      })
       const day = 24 * 60 * 60 * 1000
       setInterval(() => {
         void expireOverdueSubscriptions().catch((error) => {
           console.error('[assinaturas] falha na verificação diária:', error)
+        })
+        void clearExpiredEmailVerificationTokens().catch((error) => {
+          console.error('[confirmação] falha na limpeza diária:', error)
         })
       }, day)
 

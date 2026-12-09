@@ -20,12 +20,13 @@ interface UserRecord {
   passwordHash: string
   type?: 'user' | 'admin'
   role?: 'user' | 'admin'
-  status?: 'active' | 'disabled'
+  status?: 'active' | 'inactive' | 'blocked'
+  emailVerified?: boolean
   plan?: string
   createdAt: Date
 }
 
-const USER_STATUSES = ['active', 'disabled']
+const USER_STATUSES: Array<'active' | 'inactive' | 'blocked'> = ['active', 'inactive', 'blocked']
 const USER_TYPES = ['user', 'admin']
 
 async function planExists(plan: string): Promise<boolean> {
@@ -37,7 +38,8 @@ async function planExists(plan: string): Promise<boolean> {
 function toAdminUser(user: UserRecord) {
   return {
     ...toPublicUser(user),
-    status: user.status === 'disabled' ? 'disabled' : 'active',
+    status: user.status === 'blocked' ? 'blocked' : user.status === 'inactive' ? 'inactive' : 'active',
+    emailVerified: user.emailVerified !== false,
     createdAt: user.createdAt,
   }
 }
@@ -115,7 +117,9 @@ export default class UserController {
     const email = str(req.body['email']).toLowerCase()
     const password = str(req.body['password'])
     const plan = normalizePlanCode(str(req.body['plan']))
-    const status = str(req.body['status']) === 'disabled' ? 'disabled' : 'active'
+    const status = USER_STATUSES.includes(str(req.body['status']) as 'active' | 'inactive' | 'blocked')
+      ? (str(req.body['status']) as 'active' | 'inactive' | 'blocked')
+      : 'active'
     const type = str(req.body['type']) === 'admin' ? 'admin' : 'user'
 
     if (name.length < 2) return sendError(res, 400, 'Informe o nome do usuário.')
@@ -135,6 +139,7 @@ export default class UserController {
       type,
       status,
       plan,
+      emailVerified: true,
       manualAccess: plan !== 'free',
       planSource: 'admin',
       planUpdatedAt: new Date(),
@@ -199,8 +204,10 @@ export default class UserController {
 
     if ('status' in req.body) {
       const status = str(req.body['status'])
-      if (!USER_STATUSES.includes(status)) return sendError(res, 400, 'Status inválido.')
-      if (status === 'disabled' && userId === req.auth?.sub) {
+      if (!USER_STATUSES.includes(status as 'active' | 'inactive' | 'blocked')) {
+        return sendError(res, 400, 'Status inválido.')
+      }
+      if (status === 'blocked' && userId === req.auth?.sub) {
         return sendError(res, 400, 'Você não pode desativar a própria conta.')
       }
       patch['status'] = status
@@ -213,8 +220,10 @@ export default class UserController {
   static async setStatus(req: Request, res: Response): Promise<Response> {
     const userId = str(req.params['userId'])
     const status = str(req.body['status'])
-    if (!USER_STATUSES.includes(status)) return sendError(res, 400, 'Status inválido.')
-    if (status === 'disabled' && userId === req.auth?.sub) {
+    if (!USER_STATUSES.includes(status as 'active' | 'inactive' | 'blocked')) {
+      return sendError(res, 400, 'Status inválido.')
+    }
+    if (status === 'blocked' && userId === req.auth?.sub) {
       return sendError(res, 400, 'Você não pode desativar a própria conta.')
     }
 

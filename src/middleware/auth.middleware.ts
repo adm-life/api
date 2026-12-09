@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { env } from '../config/env.ts'
 import { sendError } from '../helpers/http.ts'
+import { normalizePlanCode } from '../constants/planAccess.ts'
 import tb_users from '../domain/schemas/tb_users.ts'
 
 export interface TokenPayload {
@@ -11,10 +12,22 @@ export interface TokenPayload {
   role?: 'user' | 'admin'
 }
 
+/**
+ * Contexto de acesso resolvido no banco a cada requisição protegida.
+ * Nada de confiar no token para status, plano ou nível.
+ */
+export interface RequestAuth {
+  sub: string
+  type: 'user' | 'admin'
+  plan?: string
+  status?: 'active' | 'inactive' | 'blocked'
+  emailVerified?: boolean
+}
+
 declare global {
   namespace Express {
     interface Request {
-      auth?: TokenPayload
+      auth?: RequestAuth
     }
   }
 }
@@ -40,19 +53,38 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
 
   try {
-    // O status/tipo vêm do banco: desativar a conta vale na hora, mesmo com
-    // um token antigo ainda válido.
+    // Status, e-mail, plano e tipo vêm do banco: desativar a conta vale na hora,
+    // mesmo com um token antigo ainda válido, e o acesso por plano é sempre atual.
     const user = await tb_users.findOne({ id: payload.sub }).lean()
     if (!user) {
       sendError(res, 401, 'Sessão inválida ou expirada.')
       return
     }
-    if (user.status === 'disabled') {
-      sendError(res, 403, 'Conta desativada. Fale com o suporte.')
+    if (user.status === 'blocked') {
+      sendError(res, 403, 'Conta bloqueada. Fale com o suporte.', { code: 'ACCOUNT_BLOCKED' })
+      return
+    }
+    if (user.emailVerified === false) {
+      sendError(
+        res,
+        403,
+        'Confirme seu e-mail para acessar. Enviamos um link com validade de 30 minutos.',
+        { code: 'EMAIL_NOT_VERIFIED', email: user.email },
+      )
+      return
+    }
+    if (user.status === 'inactive') {
+      sendError(res, 403, 'Sua conta está inativa. Fale com o suporte.', { code: 'ACCOUNT_INACTIVE' })
       return
     }
 
-    req.auth = { sub: user.id, type: user.type ?? user.role ?? 'user' }
+    req.auth = {
+      sub: user.id,
+      type: user.type ?? user.role ?? 'user',
+      plan: normalizePlanCode(user.plan),
+      status: 'active',
+      emailVerified: true,
+    }
     next()
   } catch (error) {
     next(error)

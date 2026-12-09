@@ -26,7 +26,10 @@ liberados por plano e do controle de usuários. Vale para a API (`API/`) e para 
 | `email` | string | único, minúsculo |
 | `passwordHash` | string | bcrypt |
 | `type` | `user` \| `admin` | admin não paga plano e tem todos os recursos; `role` antigo é migrado para cá |
-| `status` | `active` \| `disabled` | desativado não loga e o token antigo é recusado |
+| `status` | `active` \| `inactive` \| `blocked` | `inactive` = cadastro aguardando confirmação; `blocked` não loga e o token antigo é recusado |
+| `emailVerified` | boolean | `false` até clicar no link de confirmação |
+| `emailVerificationTokenHash` | string \| null | hash SHA-256 do código (nunca o código puro) |
+| `emailVerificationExpires` | Date \| null | validade de 30 minutos; limpo na ativação/expiração |
 | `plan` | string | código do plano (`free`, `basic`, `pro` ou plano customizado) |
 | `manualAccess` | boolean | liberação manual do admin; sobrevive a assinatura vencida |
 | `planSource` | `default` \| `admin` \| `webhook` | origem da última mudança |
@@ -106,7 +109,9 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
 1. `authMiddleware` valida o JWT, busca o usuário no banco e recusa:
    - token inválido/expirado → 401;
    - usuário inexistente → 401;
-   - `status = disabled` → 403 “Conta desativada”.
+   - `status = blocked` → 403 “Conta bloqueada”.
+   - `emailVerified = false` → 403 “Confirme seu e-mail”.
+   - `status = inactive` → 403 “Conta inativa”.
    O `type` usado nas permissões vem do banco, não do token.
 2. `getPlanAccess(userId)` resolve:
    - plano normalizado (`plus` → `basic`);
@@ -169,19 +174,19 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| GET | `/users` | lista com `status`, `plan`, `type`, `createdAt` |
+| GET | `/users` | lista com `status`, `emailVerified`, `plan`, `type`, `createdAt` |
 | POST | `/users` | cria conta (nome, e-mail, senha, tipo, plano, status) e categorias padrão |
 | PUT | `/users/:userId` | atualiza nome, e-mail, senha (opcional), tipo, plano e status |
 | PATCH | `/users/:userId/password` | admin: redefine a senha do usuário (suporte/emergência) |
 | PATCH | `/users/:userId/plan` | troca só o plano |
-| PATCH | `/users/:userId/status` | ativa/desativa |
+| PATCH | `/users/:userId/status` | `active`, `inactive` ou `blocked` |
 | GET | `/users/me` | perfil autenticado |
 | PUT | `/users/me` | próprio nome |
 | PUT | `/users/me/password` | própria senha |
 | DELETE | `/users/me` | exclui a própria conta e os dados |
 
 Regras: e-mail único; senha mínima de 8; admin não desativa nem remove o próprio acesso de
-administrador; conta desativada não loga e perde acesso imediato mesmo com token antigo. Admin
+administrador; conta `blocked` não loga e perde acesso imediato mesmo com token antigo. Admin
 (`type=admin`) não paga plano e tem todos os recursos liberados.
 
 **Origem dos administradores.** O cadastro público (`POST /auth/register`) cria sempre
@@ -194,6 +199,27 @@ administrador; conta desativada não loga e perde acesso imediato mesmo com toke
 Contas que tenham virado admin pelo antigo comportamento “primeiro usuário vira admin” são
 rebaixadas automaticamente quando estão fora da lista e não têm concessão manual do painel.
 Com `ADMIN_STRICT=true`, qualquer admin fora de `ADMIN_EMAILS` volta a ser usuário comum.
+
+### Confirmação de e-mail
+
+1. `POST /auth/register` cria a conta com `status=inactive`, `emailVerified=false`, plano Free e
+   um código aleatório (32 bytes). O banco guarda apenas o hash SHA-256 e a validade de **30
+   minutos**; a resposta não devolve token de sessão.
+2. O e-mail aponta para `APP_URL/validate?token=...` (front). A tela `/validate` chama
+   `POST /auth/verify-email`, que ativa a conta (`status=active`, `emailVerified=true`), apaga o
+   código e já devolve uma sessão.
+3. Código vencido é apagado do banco: na tentativa de uso, no reenvio, no cadastro e na limpeza
+   periódica do boot/24h. Ele nunca pode ser reutilizado.
+4. Enquanto não confirmar, o login responde `403` com `code: "EMAIL_NOT_VERIFIED"` e o e-mail —
+   a tela de login mostra o aviso e o botão **“Reenviar link de confirmação”**.
+   `POST /auth/resend-verification` responde de forma genérica para não revelar contas; só não
+   reenvia para e-mail já confirmado ou conta `blocked`.
+5. O hook `authMiddleware` (aplicado a todas as rotas autenticadas) relê do banco a cada
+   requisição: `status`, `emailVerified`, `type` e `plan`. Conta `blocked`, não confirmada ou
+   inativa recebe `403` com código estável; o acesso por recurso continua em
+   `requirePlanResource`, e o nível em `requireAdmin`.
+6. Contas criadas pelo painel do admin já nascem confirmadas (`emailVerified=true`) e ativas.
+   Contas antigas (sem o campo) são marcadas como confirmadas na migração para não perder acesso.
 
 ### Exportação
 
