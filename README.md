@@ -32,7 +32,9 @@ npm run dev
 | `JWT_KEY` | Segredo dos tokens (obrigatório em produção) |
 | `MONGO_URI` | URI completa do MongoDB. Alternativa: `MONGO_URL`, `MONGO_USER`, `MONGO_PASSWORD`, `MONGO_ENVIRONMENT` |
 | `FRONT_URL` | URL pública do front (usada no link de recuperação e como origem CORS padrão) |
-| `CORS_ORIGINS` | Origens extras separadas por vírgula |
+| `CORS_ORIGINS` | Origens extras separadas por vírgula. Em produção, `kalisto.com.br`, `www.kalisto.com.br` e `kalisto-front.vercel.app` já são liberados automaticamente |
+| `ADMIN_EMAILS` | E-mails que sempre recebem tipo admin (padrão: `pedroorf@gmail.com`). O cadastro público nunca cria admin |
+| `ADMIN_STRICT` | `true` rebaixa qualquer admin fora de `ADMIN_EMAILS` |
 | `EMAIL_PROVIDER` | `resend` para usar a API do Resend |
 | `RESEND_API_KEY` | Chave do Resend |
 | `EMAIL_FROM` | Remetente verificado (ex.: `Kalisto <no-reply@seudominio.com>`) |
@@ -199,4 +201,8 @@ tests/             testes dos helpers
 
 `vercel.json` já aponta todas as rotas para `src/server.ts` (serverless). Configure as
 variáveis de ambiente no painel da Vercel e mantenha `FRONT_URL`/`CORS_ORIGINS` com o domínio
-do front.
+do front. Os domínios oficiais já entram como origem permitida mesmo sem `CORS_ORIGINS`.
+
+> **Importante:** cadastro público cria sempre um usuário comum (Free). Para ter acesso à
+> gestão, o e-mail precisa estar em `ADMIN_EMAILS` (padrão `pedroorf@gmail.com`) ou ser
+> promovido pelo painel de um admin existente.

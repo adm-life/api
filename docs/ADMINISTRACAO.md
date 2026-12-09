@@ -184,6 +184,17 @@ Regras: e-mail único; senha mínima de 8; admin não desativa nem remove o pró
 administrador; conta desativada não loga e perde acesso imediato mesmo com token antigo. Admin
 (`type=admin`) não paga plano e tem todos os recursos liberados.
 
+**Origem dos administradores.** O cadastro público (`POST /auth/register`) cria sempre
+`type=user` no plano Free — nunca concede acesso à gestão. A promoção a admin vem de:
+
+- `ADMIN_EMAILS` (lista separada por vírgula, padrão `pedroorf@gmail.com`): aplicada na
+  inicialização e no login; o dono também recebe Pro e `manualAccess`;
+- painel de gestão, por um admin já existente.
+
+Contas que tenham virado admin pelo antigo comportamento “primeiro usuário vira admin” são
+rebaixadas automaticamente quando estão fora da lista e não têm concessão manual do painel.
+Com `ADMIN_STRICT=true`, qualquer admin fora de `ADMIN_EMAILS` volta a ser usuário comum.
+
 ### Exportação
 
 | Método | Rota | Acesso |

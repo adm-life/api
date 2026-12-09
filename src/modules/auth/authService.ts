@@ -6,6 +6,7 @@ import tb_users from '../../domain/schemas/tb_users.ts'
 import tb_categories from '../../domain/schemas/tb_categories.ts'
 import { sendPasswordResetEmail } from '../../helpers/email.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
+import { isAdminEmail } from '../users/adminEmails.ts'
 
 export interface PublicUser {
   id: string
@@ -103,15 +104,17 @@ export default class AuthService {
     const existing = await tb_users.findOne({ email }).lean()
     if (existing) throw new Error('Já existe uma conta com este e-mail.')
 
-    const userCount = await tb_users.countDocuments()
     const passwordHash = await bcrypt.hash(input.password, 10)
 
+    // Cadastro público nunca cria administrador: a promoção é feita somente
+    // pela lista ADMIN_EMAILS ou pelo painel de gestão.
     const created = await tb_users.create({
       name: input.name.trim(),
       email,
       passwordHash,
-      type: userCount === 0 ? 'admin' : 'user',
-      plan: 'free',
+      type: isAdminEmail(email) ? 'admin' : 'user',
+      plan: isAdminEmail(email) ? 'pro' : 'free',
+      ...(isAdminEmail(email) ? { manualAccess: true, planSource: 'admin' as const, planUpdatedAt: new Date() } : {}),
     })
 
     const user = created.toObject() as unknown as UserRecord
@@ -129,6 +132,23 @@ export default class AuthService {
     const matches = await bcrypt.compare(input.password, user.passwordHash)
     if (!matches) throw new Error('E-mail ou senha incorretos.')
     if (user.status === 'disabled') throw new Error('Conta desativada. Fale com o suporte.')
+
+    // Garante a promoção imediata de e-mails administrativos mesmo em processo
+    // serverless já aquecido (a migração pode ter rodado antes da conta existir).
+    if (isAdminEmail(user.email) && user.type !== 'admin') {
+      const currentPlan = normalizePlanCode(user.plan)
+      const promotedPlan = currentPlan === 'free' ? 'pro' : currentPlan
+      const patch: Record<string, unknown> = { type: 'admin' }
+      if (promotedPlan !== currentPlan) {
+        patch['plan'] = 'pro'
+        patch['manualAccess'] = true
+        patch['planSource'] = 'admin'
+        patch['planUpdatedAt'] = new Date()
+      }
+      await tb_users.collection.updateOne({ id: user.id }, { $set: patch })
+      user.type = 'admin'
+      user.plan = promotedPlan
+    }
 
     return { token: signToken(user), user: toPublicUser(user) }
   }

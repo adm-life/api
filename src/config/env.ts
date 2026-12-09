@@ -28,6 +28,12 @@ export const env = {
   // Segredo compartilhado com o gateway de pagamento (header x-webhook-secret).
   PAYMENT_WEBHOOK_SECRET: process.env['PAYMENT_WEBHOOK_SECRET'] || '',
 
+  // E-mails que sempre recebem o tipo admin (lista separada por vírgula).
+  // Cadastro público nunca cria admin: a promoção só acontece por esta lista.
+  ADMIN_EMAILS: process.env['ADMIN_EMAILS'] || 'pedroorf@gmail.com',
+  // Quando true, qualquer admin fora de ADMIN_EMAILS volta a ser usuário comum.
+  ADMIN_STRICT: bool(process.env['ADMIN_STRICT'], false),
+
   EMAIL_PROVIDER: (process.env['EMAIL_PROVIDER'] || '').toLowerCase(),
   RESEND_API_KEY: process.env['RESEND_API_KEY'] || '',
   EMAIL_FROM: process.env['EMAIL_FROM'] || 'Kalisto <no-reply@kalisto.com.br>',
