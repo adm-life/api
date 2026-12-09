@@ -226,6 +226,24 @@ export default class UserController {
     return sendData(res, toAdminUser(updated as unknown as UserRecord))
   }
 
+  static async setPassword(req: Request, res: Response): Promise<Response> {
+    const userId = str(req.params['userId'])
+    const password = str(req.body['newPassword'])
+
+    if (password.length < 8) return sendError(res, 400, 'A nova senha deve ter pelo menos 8 caracteres.')
+
+    const found = await tb_users.findOne({ id: userId }).lean()
+    if (!found) return sendError(res, 404, 'Usuário não encontrado.')
+
+    const passwordHash = await bcrypt.hash(password, 10)
+    await tb_users.updateOne(
+      { id: userId },
+      { $set: { passwordHash, resetTokenHash: null, resetTokenExpires: null } },
+    )
+
+    return sendData(res, { message: 'Senha atualizada. Informe a nova senha ao usuário.' })
+  }
+
   static async setPlan(req: Request, res: Response): Promise<Response> {
     const userId = str(req.params['userId'])
     const plan = normalizePlanCode(str(req.body['plan']))

@@ -172,6 +172,7 @@ até o fim do período. Vencida corta todos os recursos do plano pago, exceto se
 | GET | `/users` | lista com `status`, `plan`, `type`, `createdAt` |
 | POST | `/users` | cria conta (nome, e-mail, senha, tipo, plano, status) e categorias padrão |
 | PUT | `/users/:userId` | atualiza nome, e-mail, senha (opcional), tipo, plano e status |
+| PATCH | `/users/:userId/password` | admin: redefine a senha do usuário (suporte/emergência) |
 | PATCH | `/users/:userId/plan` | troca só o plano |
 | PATCH | `/users/:userId/status` | ativa/desativa |
 | GET | `/users/me` | perfil autenticado |

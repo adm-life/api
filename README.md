@@ -118,6 +118,7 @@ Base: `/api/v1`
 | POST | `/users` | Requer `admin`: cria conta com nome, e-mail, senha, `type`, plano e status |
 | PUT | `/users/:userId` | Requer `admin`: atualiza nome, e-mail, senha (opcional), `type`, plano e status |
 | PATCH | `/users/:userId/plan` | Requer `admin`: muda o plano e marca a concessão manual |
+| PATCH | `/users/:userId/password` | Requer `admin`: redefine a senha (suporte/emergência) |
 | PATCH | `/users/:userId/status` | Requer `admin`: ativa/desativa a conta |
 | GET | `/export/capabilities` | Diz se o usuário pode exportar e qual o plano atual |
 | GET | `/export/all` | Exportação completa (requer Basic ou Pro); o FRONT gera PDF/CSV |
@@ -147,8 +148,9 @@ Documentação completa da administração, banco, recursos e webhooks: [`docs/A
   fixo; `POST /plan/expire` (admin) ou `/plan/expire-cron` (segredo) disparam manualmente.
 - Assinaturas: `tb_subscriptions` guarda provedor, id externo, plano, status e período.
   `tb_webhookEvents` garante idempotência por `(provider, providerEventId)`.
-- Administração de usuários: o admin cria/edita contas, escolhe o tipo (`admin`/`user`), troca o
-  plano, ativa/desativa. Conta desativada não loga e o token antigo é recusado no `authMiddleware`.
+- Administração de usuários: o admin cria/edita contas, escolhe o tipo (`admin`/`user`), redefine a
+  senha (suporte), troca o plano, ativa/desativa. Conta desativada não loga e o token antigo é recusado
+  no `authMiddleware`.
 - Webhook normalizado:
 
 ```json
