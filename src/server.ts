@@ -3,7 +3,7 @@ import express from 'express'
 import type { ErrorRequestHandler, Request, Response } from 'express'
 import cors from 'cors'
 import { corsOriginCallback } from './config/cors.ts'
-import { env } from './config/env.ts'
+import { env, isProduction } from './config/env.ts'
 import { connectDB } from './providers/mongoose.ts'
 import router from './router.ts'
 import { migratePlanCatalog } from './modules/catalog/catalogSeed.ts'
@@ -12,6 +12,14 @@ import { expireOverdueSubscriptions } from './modules/plans/subscriptionExpirati
 import { clearExpiredEmailVerificationTokens } from './modules/auth/authService.ts'
 
 const app = express()
+
+// Um FRONT_URL trocado em produção manda os links de e-mail para localhost,
+// quebrando confirmação de conta e redefinição de senha sem erro visível.
+if (isProduction && /(^|:\/\/)(localhost|127\.0\.0\.1)(:|\/|$)/.test(env.APP_URL)) {
+  console.warn(
+    '[config] FRONT_URL/APP_URL aponta para localhost em produção: os links de e-mail vão para o endereço errado.',
+  )
+}
 
 app.disable('x-powered-by')
 app.use(cors({ origin: corsOriginCallback }))

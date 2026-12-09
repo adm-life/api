@@ -65,12 +65,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       return
     }
     if (user.emailVerified === false) {
-      sendError(
-        res,
-        403,
-        'Confirme seu e-mail para acessar. Enviamos um link com validade de 30 minutos.',
-        { code: 'EMAIL_NOT_VERIFIED', email: user.email },
-      )
+      sendError(res, 403, 'Confirme seu e-mail para acessar.', { code: 'EMAIL_NOT_VERIFIED', email: user.email })
       return
     }
     if (user.status === 'inactive') {

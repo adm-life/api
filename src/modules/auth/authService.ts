@@ -296,7 +296,7 @@ export default class AuthService {
     if (user.emailVerified === false) {
       throw new AccessError(
         403,
-        'Confirme seu e-mail para entrar. Enviamos um link com validade de 30 minutos.',
+        'Confirme seu e-mail para entrar.',
         'EMAIL_NOT_VERIFIED',
         { email: user.email },
       )
