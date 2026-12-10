@@ -55,18 +55,16 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-/** Plano vendido: por ID de produto (env) ou pelo nome do produto/oferta. */
+/**
+ * Plano vendido: sempre pelo ID do produto na Cakto (variaveis de ambiente).
+ * Sem heuristica de nome — nome de produto muda e nao e fonte de verdade.
+ */
 function resolvePlan(data: Record<string, unknown>): string {
   const product = asRecord(data['product']) ?? {}
-  const offer = asRecord(data['offer']) ?? {}
   const productId = str(product['id'])
 
   if (env.CAKTO_PRODUCT_PRO_ID && productId === env.CAKTO_PRODUCT_PRO_ID) return 'pro'
   if (env.CAKTO_PRODUCT_BASIC_ID && productId === env.CAKTO_PRODUCT_BASIC_ID) return 'basic'
-
-  const name = `${str(product['name'])} ${str(offer['name'])}`.toLowerCase()
-  if (/\bpro\b/.test(name)) return 'pro'
-  if (/\bbasic\b/.test(name)) return 'basic'
   return ''
 }
 
