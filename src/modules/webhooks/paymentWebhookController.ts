@@ -175,6 +175,11 @@ async function createUserFromPurchase(input: {
   name: string
   plan: string
 }): Promise<Record<string, unknown>> {
+  if (!input.plan) {
+    throw new Error(
+      'Produto da Cakto sem plano vinculado. Configure CAKTO_PRODUCT_BASIC_ID e CAKTO_PRODUCT_PRO_ID.',
+    )
+  }
   const plan = input.plan === 'free' ? 'basic' : input.plan
   const passwordHash = await bcrypt.hash(crypto.randomUUID(), 10)
   const name = input.name || input.email.split('@')[0] || 'Cliente Kalisto'
