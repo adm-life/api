@@ -4,6 +4,7 @@ import tb_users from '../../domain/schemas/tb_users.ts'
 import {
   PLAN_MATRIX_VERSION,
   defaultFeaturesForPlan,
+  defaultTaglineForPlan,
   defaultResourcesForPlan,
   fillPlanResources,
 } from '../../constants/planAccess.ts'
@@ -32,7 +33,7 @@ export async function migratePlanCatalog(): Promise<void> {
         $set: {
           code: 'basic',
           name: 'Basic',
-          tagline: 'Para quem quer exportar, acompanhar de perto e evoluir.',
+          tagline: defaultTaglineForPlan('basic'),
         },
       },
     )
@@ -84,6 +85,7 @@ async function applyPlanAccessMatrix(): Promise<void> {
         $set: {
           resources: defaultResourcesForPlan(plan.code),
           features: defaultFeaturesForPlan(plan.code),
+          tagline: defaultTaglineForPlan(plan.code),
           matrixVersion: PLAN_MATRIX_VERSION,
         },
       },
@@ -108,7 +110,7 @@ export async function ensureCatalogSeed(): Promise<void> {
       {
         code: 'free',
         name: 'Free',
-        tagline: 'O essencial para organizar a vida financeira.',
+        tagline: defaultTaglineForPlan('free'),
         priceMonthly: 0,
         features: defaultFeaturesForPlan('free'),
         resources: defaultResourcesForPlan('free'),
@@ -120,7 +122,7 @@ export async function ensureCatalogSeed(): Promise<void> {
       {
         code: 'basic',
         name: 'Basic',
-        tagline: 'Para quem quer exportar, acompanhar de perto e evoluir.',
+        tagline: defaultTaglineForPlan('basic'),
         priceMonthly: 29.9,
         features: defaultFeaturesForPlan('basic'),
         resources: defaultResourcesForPlan('basic'),
@@ -132,7 +134,7 @@ export async function ensureCatalogSeed(): Promise<void> {
       {
         code: 'pro',
         name: 'Pro',
-        tagline: 'Acompanhamento e curadoria personalizada.',
+        tagline: defaultTaglineForPlan('pro'),
         priceMonthly: 59.9,
         features: defaultFeaturesForPlan('pro'),
         resources: defaultResourcesForPlan('pro'),

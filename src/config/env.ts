@@ -25,8 +25,14 @@ export const env = {
     process.env['FRONT_URL'] || process.env['APP_URL'] || 'http://localhost:5173',
   CORS_ORIGINS: process.env['CORS_ORIGINS'] || process.env['FRONT_URL'] || '',
 
-  // Segredo compartilhado com o gateway de pagamento (header x-webhook-secret).
+  // Segredo compartilhado com o gateway de pagamento (header x-webhook-secret
+  // ou campo `secret` no corpo, como a Cakto envia).
   PAYMENT_WEBHOOK_SECRET: process.env['PAYMENT_WEBHOOK_SECRET'] || '',
+
+  // IDs dos produtos da Cakto que dão direito a cada plano (opcional).
+  // Sem eles, o plano é reconhecido pelo nome do produto/oferta.
+  CAKTO_PRODUCT_BASIC_ID: process.env['CAKTO_PRODUCT_BASIC_ID'] || '',
+  CAKTO_PRODUCT_PRO_ID: process.env['CAKTO_PRODUCT_PRO_ID'] || '',
 
   // E-mails que sempre recebem o tipo admin (lista separada por vírgula).
   // Cadastro público nunca cria admin: a promoção só acontece por esta lista.

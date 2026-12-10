@@ -8,6 +8,10 @@ import { env, isProduction } from '../../config/env.ts'
 import { optStr, sendData, sendError, str } from '../../helpers/http.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
 import type { SubscriptionStatus } from '../../domain/schemas/tb_subscriptions.ts'
+import bcrypt from 'bcrypt'
+import { isCaktoPayload, normalizeCakto } from './caktoAdapter.ts'
+import { isAdminEmail } from '../users/adminEmails.ts'
+import AuthService, { seedDefaultCategories } from '../auth/authService.ts'
 
 function secretMatches(provided: string): boolean {
   if (!provided || !env.PAYMENT_WEBHOOK_SECRET) return false
@@ -78,8 +82,41 @@ export default class PaymentWebhookController {
     }
 
     const provider = str(req.params['provider']).toLowerCase() || 'generic'
-    const body = asRecord(req.body)
-    if (!body) return sendError(res, 400, 'Payload inválido.')
+    const raw = asRecord(req.body)
+    if (!raw) return sendError(res, 400, 'Payload inválido.')
+
+    // A Cakto manda `{ secret, event, data }`; traduzimos para o formato interno.
+    let body = raw
+    if (provider === 'cakto') {
+      if (!isCaktoPayload(raw)) return sendError(res, 400, 'Payload da Cakto inválido.')
+      const event = normalizeCakto(raw)
+      if (!event) return sendError(res, 400, 'Payload da Cakto inválido.')
+
+      if (event.ignored) {
+        await tb_webhookEvents
+          .create({
+            provider,
+            providerEventId: event.eventId,
+            type: str(raw['event']) || 'cakto.ignored',
+            payload: { ...raw, secret: undefined },
+            processedAt: new Date(),
+          })
+          .catch(() => undefined)
+        return sendData(res, { received: true, ignored: true })
+      }
+
+      body = {
+        eventId: event.eventId,
+        type: event.type,
+        email: event.email,
+        plan: event.plan,
+        status: event.status,
+        currentPeriodStart: event.currentPeriodStart,
+        currentPeriodEnd: event.currentPeriodEnd,
+        externalSubscriptionId: event.externalSubscriptionId,
+        customerName: event.customerName,
+      }
+    }
 
     const eventId = str(body['eventId']) || str(body['providerEventId'])
     const type = str(body['type'])
@@ -132,6 +169,39 @@ export default class PaymentWebhookController {
   }
 }
 
+/** Cria a conta do comprador já com o plano pago e dispara o e-mail de acesso. */
+async function createUserFromPurchase(input: {
+  email: string
+  name: string
+  plan: string
+}): Promise<Record<string, unknown>> {
+  const plan = input.plan === 'free' ? 'basic' : input.plan
+  const passwordHash = await bcrypt.hash(crypto.randomUUID(), 10)
+  const name = input.name || input.email.split('@')[0] || 'Cliente Kalisto'
+
+  const created = await tb_users.create({
+    name,
+    email: input.email,
+    passwordHash,
+    type: isAdminEmail(input.email) ? 'admin' : 'user',
+    plan,
+    status: 'active',
+    emailVerified: true,
+    planSource: 'webhook',
+    planUpdatedAt: new Date(),
+  })
+
+  const user = created.toObject() as unknown as Record<string, unknown>
+  await seedDefaultCategories(String(user['id']))
+
+  // O e-mail de "definir senha" usa o mesmo fluxo de recuperação.
+  AuthService.forgotPassword(input.email).catch((error: unknown) => {
+    console.error('[webhook] falha ao enviar e-mail de acesso:', error)
+  })
+
+  return user
+}
+
 async function applyEvent(input: {
   provider: string
   type: string
@@ -141,11 +211,22 @@ async function applyEvent(input: {
 
   const userId = str(body['userId'])
   const email = str(body['email']).toLowerCase()
-  const user = userId
+  let user = userId
     ? await tb_users.findOne({ id: userId }).lean()
     : email
       ? await tb_users.findOne({ email }).lean()
       : null
+
+  // Compra de quem ainda não tem conta: cria a conta já no plano vendido e
+  // envia o e-mail para definir a senha.
+  if (!user && email && ACTIVATION_EVENTS.includes(type)) {
+    const created = await createUserFromPurchase({
+      email,
+      name: str(body['customerName']),
+      plan: normalizePlanCode(str(body['plan'])),
+    })
+    user = created as unknown as typeof user
+  }
 
   if (!user) throw new Error('Usuário do webhook não encontrado.')
   const isAdmin = (user.type ?? user.role) === 'admin'

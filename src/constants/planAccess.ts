@@ -90,7 +90,15 @@ export function defaultResourcesForPlan(value: string | null | undefined): PlanR
 }
 
 /** Versão da matriz acima. Subir esse número força a migração nos planos. */
-export const PLAN_MATRIX_VERSION = 1
+export const PLAN_MATRIX_VERSION = 2
+
+/** Chamada curta do plano, mostrada abaixo do nome. */
+export function defaultTaglineForPlan(value: string | null | undefined): string {
+  const code = normalizePlanCode(value)
+  if (code === 'pro') return 'Todos os recursos, com metas, projeções e biblioteca.'
+  if (code === 'basic') return 'Lançamentos, orçamentos e exportação dos seus dados.'
+  return 'O essencial: lançamentos organizados e o mês na tela.'
+}
 
 /** Texto de recursos mostrado no card do plano. */
 export function defaultFeaturesForPlan(value: string | null | undefined): string[] {
