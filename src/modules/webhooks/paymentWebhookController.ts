@@ -225,10 +225,16 @@ async function applyEvent(input: {
   // Compra de quem ainda não tem conta: cria a conta já no plano vendido e
   // envia o e-mail para definir a senha.
   if (!user && email && ACTIVATION_EVENTS.includes(type)) {
+    const rawPlan = str(body['plan'])
+    if (!rawPlan) {
+      throw new Error(
+        'Produto da Cakto sem plano vinculado. Configure CAKTO_PRODUCT_BASIC_ID e CAKTO_PRODUCT_PRO_ID.',
+      )
+    }
     const created = await createUserFromPurchase({
       email,
       name: str(body['customerName']),
-      plan: normalizePlanCode(str(body['plan'])),
+      plan: rawPlan,
     })
     user = created as unknown as typeof user
   }
