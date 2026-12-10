@@ -11,6 +11,8 @@ export interface IPlan {
   priceMonthly: number
   features: string[]
   resources: PlanResources
+  /** Versão da matriz de acesso já aplicada a este plano. */
+  matrixVersion: number
   highlight: boolean
   position: number
   active: boolean
@@ -35,6 +37,7 @@ const tb_plans = mongoose.model<IPlan>(
       priceMonthly: { type: Number, default: 0 },
       features: { type: [String], default: [] },
       resources: resourceSchema,
+      matrixVersion: { type: Number, default: 0 },
       highlight: { type: Boolean, default: false },
       position: { type: Number, default: 0 },
       active: { type: Boolean, default: true },

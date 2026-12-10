@@ -2,6 +2,8 @@ import tb_plans from '../../domain/schemas/tb_plans.ts'
 import tb_products from '../../domain/schemas/tb_products.ts'
 import tb_users from '../../domain/schemas/tb_users.ts'
 import {
+  PLAN_MATRIX_VERSION,
+  defaultFeaturesForPlan,
   defaultResourcesForPlan,
   fillPlanResources,
 } from '../../constants/planAccess.ts'
@@ -43,6 +45,9 @@ export async function migratePlanCatalog(): Promise<void> {
 
   await tb_users.updateMany({ plan: 'plus' }, { $set: { plan: 'basic' } })
 
+  // Matriz de acesso do produto (Free/Basic/Pro). Roda uma vez por versão.
+  await applyPlanAccessMatrix()
+
   // Preenche todos os recursos e remove o campo antigo.
   const plans = await tb_plans.find().lean()
   for (const plan of plans) {
@@ -57,6 +62,32 @@ export async function migratePlanCatalog(): Promise<void> {
     await tb_plans.updateOne({ id: plan.id }, { $set: { resources } })
     // `entitlements` saiu do schema; o update nativo remove o campo antigo.
     await tb_plans.collection.updateOne({ id: plan.id }, { $unset: { entitlements: '' } })
+  }
+}
+
+/**
+ * Aplica a matriz de recursos por plano quando a versão muda.
+ * É idempotente: planos já migrados são ignorados.
+ */
+async function applyPlanAccessMatrix(): Promise<void> {
+  const stale = await tb_plans
+    .find({
+      code: { $in: ['free', 'basic', 'pro'] },
+      $or: [{ matrixVersion: { $lt: PLAN_MATRIX_VERSION } }, { matrixVersion: { $exists: false } }],
+    })
+    .lean()
+
+  for (const plan of stale) {
+    await tb_plans.updateOne(
+      { id: plan.id },
+      {
+        $set: {
+          resources: defaultResourcesForPlan(plan.code),
+          features: defaultFeaturesForPlan(plan.code),
+          matrixVersion: PLAN_MATRIX_VERSION,
+        },
+      },
+    )
   }
 }
 
@@ -79,13 +110,9 @@ export async function ensureCatalogSeed(): Promise<void> {
         name: 'Free',
         tagline: 'O essencial para organizar a vida financeira.',
         priceMonthly: 0,
-        features: [
-          'Lançamentos e categorias ilimitados',
-          'Orçamentos com alertas de 80% e 100%',
-          'Metas, projetos e biblioteca',
-          'Simuladores e projeções',
-        ],
+        features: defaultFeaturesForPlan('free'),
         resources: defaultResourcesForPlan('free'),
+        matrixVersion: PLAN_MATRIX_VERSION,
         highlight: false,
         position: 0,
         active: true,
@@ -95,14 +122,9 @@ export async function ensureCatalogSeed(): Promise<void> {
         name: 'Basic',
         tagline: 'Para quem quer exportar, acompanhar de perto e evoluir.',
         priceMonthly: 29.9,
-        features: [
-          'Tudo do Free',
-          'Exportação completa dos dados em PDF e CSV',
-          'Projeções com cenários salvos',
-          'Importação de extratos ilimitada',
-          'Suporte prioritário por e-mail',
-        ],
+        features: defaultFeaturesForPlan('basic'),
         resources: defaultResourcesForPlan('basic'),
+        matrixVersion: PLAN_MATRIX_VERSION,
         highlight: true,
         position: 1,
         active: true,
@@ -112,13 +134,9 @@ export async function ensureCatalogSeed(): Promise<void> {
         name: 'Pro',
         tagline: 'Acompanhamento e curadoria personalizada.',
         priceMonthly: 59.9,
-        features: [
-          'Tudo do Basic',
-          'Encontro trimestral de acompanhamento',
-          'Curadoria de conteúdos por objetivo',
-          'Condições especiais em consultorias',
-        ],
+        features: defaultFeaturesForPlan('pro'),
         resources: defaultResourcesForPlan('pro'),
+        matrixVersion: PLAN_MATRIX_VERSION,
         highlight: false,
         position: 2,
         active: true,

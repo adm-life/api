@@ -42,22 +42,80 @@ export const PLAN_RESOURCE_KEYS = Object.keys(PLAN_RESOURCE_LABELS) as PlanResou
 
 export type PlanResources = Record<PlanResource, boolean>
 
+/**
+ * Matriz de acesso por nível, definida pelo produto:
+ * - Free: só lançamentos;
+ * - Basic: lançamentos + orçamentos + exportação;
+ * - Pro: tudo (metas, projetos, simuladores, projeções, biblioteca, vídeos).
+ * A loja fica aberta em todos os planos, porque é onde o usuário faz upgrade.
+ */
+const FREE_RESOURCES: PlanResources = {
+  transactions: true,
+  budgets: false,
+  goals: false,
+  projects: false,
+  simulators: false,
+  projections: false,
+  library: false,
+  videos: false,
+  store: true,
+  exportData: false,
+}
+
+const BASIC_RESOURCES: PlanResources = {
+  ...FREE_RESOURCES,
+  budgets: true,
+  exportData: true,
+}
+
+const PRO_RESOURCES: PlanResources = {
+  transactions: true,
+  budgets: true,
+  goals: true,
+  projects: true,
+  simulators: true,
+  projections: true,
+  library: true,
+  videos: true,
+  store: true,
+  exportData: true,
+}
+
 /** Recursos padrão por nível (o admin pode sobrescrever no painel). */
 export function defaultResourcesForPlan(value: string | null | undefined): PlanResources {
   const code = normalizePlanCode(value)
-  const core = code !== 'free'
-  return {
-    transactions: true,
-    budgets: true,
-    goals: true,
-    projects: true,
-    simulators: true,
-    projections: true,
-    library: true,
-    videos: true,
-    store: true,
-    exportData: core,
+  if (code === 'pro') return { ...PRO_RESOURCES }
+  if (code === 'basic') return { ...BASIC_RESOURCES }
+  return { ...FREE_RESOURCES }
+}
+
+/** Versão da matriz acima. Subir esse número força a migração nos planos. */
+export const PLAN_MATRIX_VERSION = 1
+
+/** Texto de recursos mostrado no card do plano. */
+export function defaultFeaturesForPlan(value: string | null | undefined): string[] {
+  const code = normalizePlanCode(value)
+  if (code === 'pro') {
+    return [
+      'Tudo do Basic',
+      'Metas e projetos com progresso',
+      'Simuladores de financiamento',
+      'Projeções de saldo e cenários',
+      'Biblioteca e vídeos',
+    ]
   }
+  if (code === 'basic') {
+    return [
+      'Tudo do Free',
+      'Orçamentos com teto por categoria e alertas',
+      'Exportação completa em PDF e CSV',
+    ]
+  }
+  return [
+    'Lançamentos e categorias ilimitados',
+    'Painel do mês com saldo e evolução',
+    'Acesso pelo navegador, sem instalar',
+  ]
 }
 
 /** Garante que o mapa tenha todas as chaves, sem confiar em dados parciais. */
