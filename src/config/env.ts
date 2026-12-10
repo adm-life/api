@@ -27,7 +27,8 @@ export const env = {
 
   // Segredo compartilhado com o gateway de pagamento (header x-webhook-secret
   // ou campo `secret` no corpo, como a Cakto envia).
-  PAYMENT_WEBHOOK_SECRET: process.env['PAYMENT_WEBHOOK_SECRET'] || '',
+  PAYMENT_WEBHOOK_SECRET:
+    process.env['PAYMENT_WEBHOOK_SECRET'] || process.env['WEBHOOK_CAKTO_PASS'] || '',
 
   // IDs dos produtos da Cakto que dão direito a cada plano (opcional).
   // Sem eles, o plano é reconhecido pelo nome do produto/oferta.
