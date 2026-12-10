@@ -58,7 +58,8 @@ const FREE_RESOURCES: PlanResources = {
   projections: false,
   library: false,
   videos: false,
-  store: true,
+  // Loja de serviços está oculta enquanto o catálogo não volta.
+  store: false,
   exportData: false,
 }
 
@@ -77,7 +78,8 @@ const PRO_RESOURCES: PlanResources = {
   projections: true,
   library: true,
   videos: true,
-  store: true,
+  // Loja de serviços está oculta enquanto o catálogo não volta.
+  store: false,
   exportData: true,
 }
 
@@ -90,7 +92,7 @@ export function defaultResourcesForPlan(value: string | null | undefined): PlanR
 }
 
 /** Versão da matriz acima. Subir esse número força a migração nos planos. */
-export const PLAN_MATRIX_VERSION = 2
+export const PLAN_MATRIX_VERSION = 3
 
 /** Chamada curta do plano, mostrada abaixo do nome. */
 export function defaultTaglineForPlan(value: string | null | undefined): string {
