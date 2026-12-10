@@ -242,7 +242,13 @@ async function applyEvent(input: {
   const existing = await tb_subscriptions.findOne({ userId: user.id }).sort({ createdAt: -1 }).lean()
 
   if (isActivation) {
-    const plan = normalizePlanCode(str(body['plan']) || (existing?.planType ?? ''))
+    const rawPlan = str(body['plan']) || (existing?.planType ?? '')
+    if (!rawPlan) {
+      throw new Error(
+        'Produto da Cakto sem plano vinculado. Configure CAKTO_PRODUCT_BASIC_ID e CAKTO_PRODUCT_PRO_ID.',
+      )
+    }
+    const plan = normalizePlanCode(rawPlan)
     if (plan === 'free') throw new Error('O webhook não pode ativar o plano free.')
     const planDoc = await tb_plans.findOne({ code: plan }).lean()
     if (!planDoc) throw new Error(`Plano "${plan}" não cadastrado no Kalisto.`)
