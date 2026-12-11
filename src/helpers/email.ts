@@ -172,7 +172,7 @@ export function buildAccessCredentialsEmailHtml(input: {
                 </tr>
               </table>
               <p style="margin:0 0 16px;color:${BRAND};font-weight:600">
-                Você pode trocar a senha quando quiser em
+                Por segurança, faça a troca da senha em
                 <a href="${settingsUrl}" style="color:${BRAND}">Configurações → Alterar senha</a>.
               </p>
               <p style="margin:0 0 24px">
@@ -180,7 +180,7 @@ export function buildAccessCredentialsEmailHtml(input: {
                   Entrar no Kalisto
                 </a>
                 <span style="display:block;margin-top:8px;color:${MUTED};font-size:12px">
-                  O acesso é em www.kalisto.com.br
+                  Acesse em www.kalisto.com.br
                 </span>
               </p>
               <p style="margin:0;color:${MUTED};font-size:13px">
