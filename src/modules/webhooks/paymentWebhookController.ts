@@ -9,9 +9,10 @@ import { optStr, sendData, sendError, str } from '../../helpers/http.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
 import type { SubscriptionStatus } from '../../domain/schemas/tb_subscriptions.ts'
 import bcrypt from 'bcrypt'
+import { sendAccessCredentialsEmail } from '../../helpers/email.ts'
 import { isCaktoPayload, normalizeCakto } from './caktoAdapter.ts'
 import { isAdminEmail } from '../users/adminEmails.ts'
-import AuthService, { seedDefaultCategories } from '../auth/authService.ts'
+import { seedDefaultCategories } from '../auth/authService.ts'
 
 function secretMatches(provided: string): boolean {
   if (!provided || !env.PAYMENT_WEBHOOK_SECRET) return false
@@ -21,6 +22,13 @@ function secretMatches(provided: string): boolean {
 }
 
 const ACTIVATION_EVENTS = ['subscription.activated', 'subscription.renewed', 'payment.succeeded']
+
+/**
+ * Senha provisória das contas criadas automaticamente por uma compra.
+ * O comprador recebe a senha por e-mail e pode (deve) trocá-la depois em
+ * Configurações → Alterar senha. Constante única para facilitar a troca.
+ */
+const DEFAULT_PURCHASE_PASSWORD = '12345678'
 const CANCEL_EVENTS = ['subscription.canceled']
 const REVOKE_EVENTS = [
   'subscription.expired',
@@ -181,7 +189,7 @@ async function createUserFromPurchase(input: {
     )
   }
   const plan = input.plan === 'free' ? 'basic' : input.plan
-  const passwordHash = await bcrypt.hash(crypto.randomUUID(), 10)
+  const passwordHash = await bcrypt.hash(DEFAULT_PURCHASE_PASSWORD, 10)
   const name = input.name || input.email.split('@')[0] || 'Cliente Kalisto'
 
   const created = await tb_users.create({
@@ -199,10 +207,25 @@ async function createUserFromPurchase(input: {
   const user = created.toObject() as unknown as Record<string, unknown>
   await seedDefaultCategories(String(user['id']))
 
-  // O e-mail de "definir senha" usa o mesmo fluxo de recuperação.
-  AuthService.forgotPassword(input.email).catch((error: unknown) => {
-    console.error('[webhook] falha ao enviar e-mail de acesso:', error)
-  })
+  // Envia as credenciais (e-mail + senha provisória) para o comprador.
+  // Não bloqueia a resposta do webhook: a falha no envio não desfaz a conta,
+  // e o suporte pode reenviar as credenciais depois.
+  const planLabel = plan === 'pro' ? 'Pro' : 'Basic'
+  void sendAccessCredentialsEmail(
+    input.email,
+    name,
+    DEFAULT_PURCHASE_PASSWORD,
+    `${env.APP_URL.replace(/\/$/, '')}/login`,
+    planLabel,
+  )
+    .then((result) => {
+      console.log(
+        `[webhook] e-mail de credenciais ${result.delivered ? 'enviado' : 'NÃO entregue'} para ${input.email}`,
+      )
+    })
+    .catch((error: unknown) => {
+      console.error('[webhook] falha ao enviar e-mail de credenciais:', error)
+    })
 
   return user
 }
