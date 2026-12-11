@@ -172,7 +172,7 @@ export function buildAccessCredentialsEmailHtml(input: {
                 </tr>
               </table>
               <p style="margin:0 0 16px;color:${BRAND};font-weight:600">
-                Recomendamos trocar a senha no primeiro acesso, em
+                Você pode trocar a senha quando quiser em
                 <a href="${settingsUrl}" style="color:${BRAND}">Configurações → Alterar senha</a>.
               </p>
               <p style="margin:0 0 24px">
