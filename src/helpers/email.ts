@@ -82,44 +82,74 @@ async function deliverHtml(
   return { delivered: true }
 }
 
-function resetPasswordHtml(name: string, url: string): string {
+/**
+ * Moldura visual comum dos e-mails transacionais (cabeçalho, cartão e rodapé).
+ * Mantém o mesmo slogan e o mesmo contraste em todos os templates.
+ */
+function brandedEmailHtml(bodyHtml: string): string {
   return `
-  <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px;color:${INK}">
-    <div style="font-size:20px;font-weight:700;color:${BRAND};margin-bottom:24px">Kalisto</div>
-    <h1 style="font-size:22px;margin:0 0 12px">Redefinir sua senha</h1>
-    <p style="font-size:14px;line-height:1.6;color:#475569">
-      Olá, ${escapeHtml(name)}. Recebemos um pedido para redefinir a senha da sua conta.
-      O link abaixo vale por 1 hora e só pode ser usado uma vez.
-    </p>
-    <p style="margin:28px 0">
-      <a href="${escapeHtml(url)}" style="background:${BRAND};color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:600">
-        Redefinir senha
-      </a>
-    </p>
-    <p style="font-size:12px;color:#94a3b8">
-      Se você não fez esse pedido, ignore este e-mail — sua senha continua a mesma.
-    </p>
+  <div style="margin:0;padding:0;background:#f1f5f4;font-family:Inter,'Segoe UI',Helvetica,Arial,sans-serif">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f4;padding:32px 12px">
+      <tr><td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dbe6e1">
+          <tr>
+            <td style="background:${BRAND};padding:24px 32px">
+              <span style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:.5px">Kalisto</span>
+              <span style="color:rgba(255,255,255,.85);font-size:12px;display:block;margin-top:2px">Você no controle.</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;color:${INK};font-size:15px;line-height:24px">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px;border-top:1px solid #eef2f1;color:#64748b;font-size:12px;line-height:18px">
+              Kalisto · kalisto.com.br<br>Este é um e-mail automático — não é necessário responder.
+            </td>
+          </tr>
+        </table>
+      </td></tr>
+    </table>
   </div>`
 }
 
-function emailVerificationHtml(name: string, url: string): string {
-  return `
-  <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px;color:${INK}">
-    <div style="font-size:20px;font-weight:700;color:${BRAND};margin-bottom:24px">Kalisto</div>
+function actionButton(url: string, label: string): string {
+  return `<a href="${escapeHtml(url)}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:8px">${label}</a>`
+}
+
+export function buildPasswordResetEmailHtml(name: string, url: string): string {
+  return brandedEmailHtml(`
+    <h1 style="font-size:22px;margin:0 0 12px">Redefinir sua senha</h1>
+    <p style="margin:0 0 16px;color:#475569">
+      Olá, ${escapeHtml(name)}. Recebemos um pedido para redefinir a senha da sua conta.
+      O link abaixo vale por 1 hora e só pode ser usado uma vez.
+    </p>
+    <p style="margin:28px 0 16px">${actionButton(url, 'Redefinir senha')}</p>
+    <p style="margin:0;color:${MUTED};font-size:13px">
+      Se você não fez esse pedido, ignore este e-mail — sua senha continua a mesma.
+    </p>
+    <p style="margin:16px 0 0;color:${MUTED};font-size:13px">
+      Precisa de ajuda? Fale com a gente: ${SUPPORT_EMAIL}
+    </p>
+  `)
+}
+
+export function buildEmailVerificationEmailHtml(name: string, url: string): string {
+  return brandedEmailHtml(`
     <h1 style="font-size:22px;margin:0 0 12px">Confirme seu e-mail</h1>
-    <p style="font-size:14px;line-height:1.6;color:#475569">
+    <p style="margin:0 0 16px;color:#475569">
       Olá, ${escapeHtml(name)}. Falta pouco para ativar sua conta no Kalisto.
       Clique no botão abaixo para confirmar seu e-mail. O link vale por 30 minutos e só pode ser usado uma vez.
     </p>
-    <p style="margin:28px 0">
-      <a href="${escapeHtml(url)}" style="background:${BRAND};color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:600">
-        Confirmar e-mail
-      </a>
-    </p>
-    <p style="font-size:12px;color:#94a3b8">
+    <p style="margin:28px 0 16px">${actionButton(url, 'Confirmar e-mail')}</p>
+    <p style="margin:0;color:${MUTED};font-size:13px">
       Se você não criou essa conta, ignore este e-mail — nada será ativado.
     </p>
-  </div>`
+    <p style="margin:16px 0 0;color:${MUTED};font-size:13px">
+      Precisa de ajuda? Fale com a gente: ${SUPPORT_EMAIL}
+    </p>
+  `)
 }
 
 /**
@@ -141,62 +171,40 @@ export function buildAccessCredentialsEmailHtml(input: {
   const planLabel = escapeHtml(input.planLabel)
   const settingsUrl = escapeHtml(input.loginUrl.replace(/\/login\/?$/, '/configuracoes'))
 
-  return `
-  <div style="margin:0;padding:0;background:#f1f5f4;font-family:Inter,'Segoe UI',Helvetica,Arial,sans-serif">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f4;padding:32px 12px">
-      <tr><td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dbe6e1">
-          <tr>
-            <td style="background:${BRAND};padding:24px 32px">
-              <span style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:.5px">Kalisto</span>
-              <span style="color:rgba(255,255,255,.85);font-size:12px;display:block;margin-top:2px">Você no controle.</span>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:32px;color:${INK};font-size:15px;line-height:24px">
-              <p style="margin:0 0 16px">Olá${name ? `, ${name}` : ''}!</p>
-              <p style="margin:0 0 16px">
-                Obrigado por assinar o <strong>Kalisto ${planLabel}</strong>! Sua conta já está
-                ativa e você pode começar a organizar suas finanças agora.
-              </p>
-              <p style="margin:0 0 16px">Use os dados abaixo para entrar:</p>
-              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;width:100%">
-                <tr>
-                  <td style="padding:16px">
-                    <p style="margin:0 0 8px"><strong>E-mail:</strong> ${email}</p>
-                    <p style="margin:0">
-                      <strong>Senha provisória:</strong>
-                      <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace;font-size:15px;letter-spacing:1px">${password}</span>
-                    </p>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:0 0 16px;color:${BRAND};font-weight:600">
-                Por segurança, faça a troca da senha em
-                <a href="${settingsUrl}" style="color:${BRAND}">Configurações → Alterar senha</a>.
-              </p>
-              <p style="margin:0 0 24px">
-                <a href="${loginUrl}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:8px">
-                  Entrar no Kalisto
-                </a>
-                <span style="display:block;margin-top:8px;color:${MUTED};font-size:12px">
-                  Acesse em www.kalisto.com.br
-                </span>
-              </p>
-              <p style="margin:0;color:${MUTED};font-size:13px">
-                Se você não reconhece esta compra, fale com a gente: ${SUPPORT_EMAIL}
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:20px 32px;border-top:1px solid #eef2f1;color:#64748b;font-size:12px;line-height:18px">
-              Kalisto · kalisto.com.br<br>Este é um e-mail automático — não é necessário responder.
-            </td>
-          </tr>
-        </table>
-      </td></tr>
+  return brandedEmailHtml(`
+    <p style="margin:0 0 16px">Olá${name ? `, ${name}` : ''}!</p>
+    <p style="margin:0 0 16px">
+      Obrigado por assinar o <strong>Kalisto ${planLabel}</strong>! Sua conta já está
+      ativa e você pode começar a organizar suas finanças agora.
+    </p>
+    <p style="margin:0 0 16px">Use os dados abaixo para entrar:</p>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;width:100%">
+      <tr>
+        <td style="padding:16px">
+          <p style="margin:0 0 8px"><strong>E-mail:</strong> ${email}</p>
+          <p style="margin:0">
+            <strong>Senha provisória:</strong>
+            <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace;font-size:15px;letter-spacing:1px">${password}</span>
+          </p>
+        </td>
+      </tr>
     </table>
-  </div>`
+    <p style="margin:0 0 16px;color:${BRAND};font-weight:600">
+      Por segurança, faça a troca da senha em
+      <a href="${settingsUrl}" style="color:${BRAND}">Configurações → Alterar senha</a>.
+    </p>
+    <p style="margin:0 0 24px">
+      <a href="${loginUrl}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:8px">
+        Entrar no Kalisto
+      </a>
+      <span style="display:block;margin-top:8px;color:${MUTED};font-size:12px">
+        Acesse em www.kalisto.com.br
+      </span>
+    </p>
+    <p style="margin:0;color:${MUTED};font-size:13px">
+      Se você não reconhece esta compra, fale com a gente: ${SUPPORT_EMAIL}
+    </p>
+  `)
 }
 
 export async function sendPasswordResetEmail(
@@ -207,7 +215,7 @@ export async function sendPasswordResetEmail(
   return deliverHtml(
     to,
     'Redefinição de senha — Kalisto',
-    resetPasswordHtml(name, resetUrl),
+    buildPasswordResetEmailHtml(name, resetUrl),
     `[recuperação de senha] ${to} -> ${resetUrl}`,
   )
 }
@@ -220,7 +228,7 @@ export async function sendEmailVerificationEmail(
   return deliverHtml(
     to,
     'Confirme seu e-mail — Kalisto',
-    emailVerificationHtml(name, verificationUrl),
+    buildEmailVerificationEmailHtml(name, verificationUrl),
     `[confirmação de e-mail] ${to} -> ${verificationUrl}`,
   )
 }

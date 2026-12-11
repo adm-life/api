@@ -47,3 +47,26 @@ test('e-mail de credenciais contém conta, senha, link e escapa HTML', async () 
   assert.match(html, /Ana &lt;b&gt;Lima&lt;\/b&gt;/)
   assert.ok(!html.includes('<b>Lima</b>'))
 })
+
+test('todos os e-mails usam o mesmo slogan, rodapé e contato de suporte', async () => {
+  const { buildAccessCredentialsEmailHtml, buildEmailVerificationEmailHtml, buildPasswordResetEmailHtml } =
+    await import('../src/helpers/email.ts')
+  const credential = buildAccessCredentialsEmailHtml({
+    name: 'Ana',
+    email: 'ana@exemplo.com',
+    password: '12345678',
+    loginUrl: 'https://www.kalisto.com.br/login',
+    planLabel: 'Basic',
+  })
+  const reset = buildPasswordResetEmailHtml('Ana', 'https://www.kalisto.com.br/redefinir-senha?token=abc')
+  const verify = buildEmailVerificationEmailHtml('Ana', 'https://www.kalisto.com.br/validate?token=abc')
+  for (const html of [credential, reset, verify]) {
+    assert.match(html, /Você no controle\./)
+    assert.match(html, /kalisto\.com\.br/)
+    assert.match(html, /Este é um e-mail automático/)
+  }
+  assert.match(reset, /kalisto\.com\.br@gmail\.com/)
+  assert.match(verify, /kalisto\.com\.br@gmail\.com/)
+  assert.match(reset, /https:\/\/www\.kalisto\.com\.br\/redefinir-senha\?token=abc/)
+  assert.match(verify, /https:\/\/www\.kalisto\.com\.br\/validate\?token=abc/)
+})
