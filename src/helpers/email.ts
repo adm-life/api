@@ -149,7 +149,7 @@ export function buildAccessCredentialsEmailHtml(input: {
           <tr>
             <td style="background:${BRAND};padding:24px 32px">
               <span style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:.5px">Kalisto</span>
-              <span style="color:rgba(255,255,255,.85);font-size:12px;display:block;margin-top:2px">Seu dinheiro, no controle.</span>
+              <span style="color:rgba(255,255,255,.85);font-size:12px;display:block;margin-top:2px">Você no controle.</span>
             </td>
           </tr>
           <tr>
