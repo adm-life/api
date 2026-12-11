@@ -29,3 +29,21 @@ test('num e isEmail validam entradas', () => {
   assert.equal(isEmail('pessoa@exemplo.com'), true)
   assert.equal(isEmail('pessoa@exemplo'), false)
 })
+
+test('e-mail de credenciais contém conta, senha, link e escapa HTML', async () => {
+  const { buildAccessCredentialsEmailHtml } = await import('../src/helpers/email.ts')
+  const html = buildAccessCredentialsEmailHtml({
+    name: 'Ana <b>Lima</b>',
+    email: 'ana@exemplo.com',
+    password: '12345678',
+    loginUrl: 'https://www.kalisto.com.br/login',
+    planLabel: 'Basic',
+  })
+  assert.match(html, /ana@exemplo\.com/)
+  assert.match(html, /12345678/)
+  assert.match(html, /https:\/\/www\.kalisto\.com\.br\/login/)
+  assert.match(html, /https:\/\/www\.kalisto\.com\.br\/configuracoes/)
+  assert.match(html, /Kalisto Basic/)
+  assert.match(html, /Ana &lt;b&gt;Lima&lt;\/b&gt;/)
+  assert.ok(!html.includes('<b>Lima</b>'))
+})

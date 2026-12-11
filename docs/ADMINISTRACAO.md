@@ -260,6 +260,21 @@ Tipos:
 O campo `plan` do webhook pode ser `basic`, `pro` ou qualquer plano customizado cadastrado em
 `tb_plans` (exceto `free`, que não é ativado por webhook).
 
+#### Compra de quem ainda não tem conta
+
+Quando chega um evento de ativação com e-mail que não existe, a conta é criada na hora:
+
+- plano pago já aplicado, `status=active`, `emailVerified=true`, `planSource=webhook`;
+- categorias padrão criadas (`seedDefaultCategories`);
+- senha provisória **`12345678`** (`DEFAULT_PURCHASE_PASSWORD` em
+  `paymentWebhookController.ts`), com hash bcrypt;
+- e-mail de credenciais (`sendAccessCredentialsEmail`) com e-mail, senha provisória, botão
+  “Entrar no Kalisto” (`APP_URL/login`) e o aviso para trocar a senha em Configurações.
+
+O envio não bloqueia a resposta do webhook e não desfaz a conta se falhar — a API registra
+`[webhook] e-mail de credenciais enviado/NÃO entregue` no log para o suporte reenviar ou definir
+a senha pelo admin (`PATCH /users/:userId/password`).
+
 Se o usuário encontrado for `type=admin`, a assinatura é registrada mas o plano/acesso do admin
 não é alterado: admin nunca paga e nunca perde recursos por webhook.
 

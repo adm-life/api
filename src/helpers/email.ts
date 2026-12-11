@@ -127,7 +127,7 @@ function emailVerificationHtml(name: string, url: string): string {
  * Usado quando a conta é criada automaticamente por uma compra (webhook):
  * a pessoa precisa saber com qual e-mail e senha entrar.
  */
-function accessCredentialsHtml(input: {
+export function buildAccessCredentialsEmailHtml(input: {
   name: string
   email: string
   password: string
@@ -139,6 +139,7 @@ function accessCredentialsHtml(input: {
   const password = escapeHtml(input.password)
   const loginUrl = escapeHtml(input.loginUrl)
   const planLabel = escapeHtml(input.planLabel)
+  const settingsUrl = escapeHtml(input.loginUrl.replace(/\/login\/?$/, '/configuracoes'))
 
   return `
   <div style="margin:0;padding:0;background:#f1f5f4;font-family:Inter,'Segoe UI',Helvetica,Arial,sans-serif">
@@ -155,24 +156,32 @@ function accessCredentialsHtml(input: {
             <td style="padding:32px;color:${INK};font-size:15px;line-height:24px">
               <p style="margin:0 0 16px">Olá${name ? `, ${name}` : ''}!</p>
               <p style="margin:0 0 16px">
-                Sua assinatura do <strong>Kalisto ${planLabel}</strong> está ativa e sua conta já foi criada.
-                Use os dados abaixo para entrar:
+                Obrigado por assinar o <strong>Kalisto ${planLabel}</strong>! Sua conta já está
+                ativa e você pode começar a organizar suas finanças agora.
               </p>
+              <p style="margin:0 0 16px">Use os dados abaixo para entrar:</p>
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;width:100%">
                 <tr>
                   <td style="padding:16px">
                     <p style="margin:0 0 8px"><strong>E-mail:</strong> ${email}</p>
-                    <p style="margin:0"><strong>Senha provisória:</strong> ${password}</p>
+                    <p style="margin:0">
+                      <strong>Senha provisória:</strong>
+                      <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace;font-size:15px;letter-spacing:1px">${password}</span>
+                    </p>
                   </td>
                 </tr>
               </table>
               <p style="margin:0 0 16px;color:${BRAND};font-weight:600">
-                Recomendamos trocar a senha no primeiro acesso, em Configurações → Alterar senha.
+                Recomendamos trocar a senha no primeiro acesso, em
+                <a href="${settingsUrl}" style="color:${BRAND}">Configurações → Alterar senha</a>.
               </p>
               <p style="margin:0 0 24px">
                 <a href="${loginUrl}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:8px">
                   Entrar no Kalisto
                 </a>
+                <span style="display:block;margin-top:8px;color:${MUTED};font-size:12px">
+                  O acesso é em www.kalisto.com.br
+                </span>
               </p>
               <p style="margin:0;color:${MUTED};font-size:13px">
                 Se você não reconhece esta compra, fale com a gente: ${SUPPORT_EMAIL}
@@ -180,7 +189,7 @@ function accessCredentialsHtml(input: {
             </td>
           </tr>
           <tr>
-            <td style="padding:20px 32px;border-top:1px solid #eef2f1;color:#94a3b8;font-size:12px;line-height:18px">
+            <td style="padding:20px 32px;border-top:1px solid #eef2f1;color:#64748b;font-size:12px;line-height:18px">
               Kalisto · kalisto.com.br<br>Este é um e-mail automático — não é necessário responder.
             </td>
           </tr>
@@ -230,7 +239,7 @@ export async function sendAccessCredentialsEmail(
   return deliverHtml(
     to,
     `Sua conta no Kalisto — dados de acesso (${planLabel})`,
-    accessCredentialsHtml({ name, email: to, password, loginUrl, planLabel }),
+    buildAccessCredentialsEmailHtml({ name, email: to, password, loginUrl, planLabel }),
     `[dados de acesso] ${to} -> e-mail não enviado (sem provedor configurado)`,
   )
 }
