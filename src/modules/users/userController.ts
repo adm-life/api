@@ -12,6 +12,7 @@ import tb_orders from '../../domain/schemas/tb_orders.ts'
 import { authUserId, isEmail, sendData, sendError, str } from '../../helpers/http.ts'
 import { seedDefaultCategories, toPublicUser } from '../auth/authService.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
+import { notifyAdmin } from '../../helpers/email.ts'
 
 interface UserRecord {
   id: string
@@ -33,6 +34,21 @@ async function planExists(plan: string): Promise<boolean> {
   if (plan === 'free') return true
   const found = await tb_plans.findOne({ code: plan }).lean()
   return Boolean(found)
+}
+
+/** Ordem dos planos para classificar mudança como upgrade ou downgrade. */
+const PLAN_RANK: Record<string, number> = { free: 0, basic: 1, pro: 2 }
+
+function classifyPlanChange(previous: string, next: string): string | null {
+  const prev = PLAN_RANK[previous] ?? 0
+  const nxt = PLAN_RANK[next] ?? 0
+  if (prev === nxt) return null
+  return nxt > prev ? 'Upgrade de plano (admin)' : 'Downgrade de plano (admin)'
+}
+
+function planLabel(code: string): string {
+  const c = normalizePlanCode(code)
+  return c === 'pro' ? 'Pro' : c === 'basic' ? 'Basic' : 'Free'
 }
 
 function toAdminUser(user: UserRecord) {
@@ -89,6 +105,8 @@ export default class UserController {
     const userId = authUserId(req)
     if (!userId) return sendError(res, 401, 'Sessão inválida.')
 
+    const found = await tb_users.findOne({ id: userId }).lean()
+
     await Promise.all([
       tb_transactions.deleteMany({ userId }),
       tb_budgets.deleteMany({ userId }),
@@ -99,6 +117,17 @@ export default class UserController {
       tb_orders.deleteMany({ userId }),
     ])
     await tb_users.deleteOne({ id: userId })
+
+    // Aviso interno de exclusão (feita pelo próprio usuário). Fire-and-forget.
+    if (found) {
+      notifyAdmin('Conta excluída', [
+        ['Nome', String(found.name ?? '')],
+        ['E-mail', String(found.email ?? '')],
+        ['Plano', planLabel(String(found.plan ?? 'free'))],
+        ['Criada em', found.createdAt ? new Date(found.createdAt).toLocaleDateString('pt-BR') : '-'],
+        ['Origem', 'exclusão pelo próprio usuário'],
+      ])
+    }
 
     return sendData(res, { message: 'Conta removida.' })
   }
@@ -146,6 +175,15 @@ export default class UserController {
     })
 
     await seedDefaultCategories(created.id)
+
+    notifyAdmin('Novo cadastro (via painel admin)', [
+      ['Nome', name],
+      ['E-mail', email],
+      ['Plano', planLabel(plan)],
+      ['Tipo', type],
+      ['Origem', 'painel admin (create)'],
+    ])
+
     return sendData(res, toAdminUser(created.toObject() as unknown as UserRecord), 201)
   }
 
@@ -181,6 +219,17 @@ export default class UserController {
     if ('plan' in req.body) {
       const plan = normalizePlanCode(str(req.body['plan']))
       if (!(await planExists(plan))) return sendError(res, 400, 'Informe um plano válido.')
+      const previousPlan = normalizePlanCode(String(found.plan ?? 'free'))
+      const change = classifyPlanChange(previousPlan, plan)
+      if (change) {
+        notifyAdmin(change, [
+          ['Nome', String(found.name ?? '')],
+          ['E-mail', String(found.email ?? '')],
+          ['Plano anterior', planLabel(previousPlan)],
+          ['Plano atual', planLabel(plan)],
+          ['Origem', 'painel admin (update)'],
+        ])
+      }
       patch['plan'] = plan
       patch['manualAccess'] = plan !== 'free'
       patch['planSource'] = 'admin'
@@ -259,6 +308,9 @@ export default class UserController {
 
     if (!(await planExists(plan))) return sendError(res, 400, 'Informe um plano válido.')
 
+    const before = await tb_users.findOne({ id: userId }).lean()
+    const previousPlan = normalizePlanCode(String(before?.plan ?? 'free'))
+
     // Concessão manual do admin: não expira por assinatura. Para planos pagos,
     // marca manualAccess; para free, limpa.
     const updated = await tb_users
@@ -277,6 +329,18 @@ export default class UserController {
       .lean()
 
     if (!updated) return sendError(res, 404, 'Usuário não encontrado.')
+
+    const change = classifyPlanChange(previousPlan, plan)
+    if (change) {
+      notifyAdmin(change, [
+        ['Nome', String(updated.name ?? '')],
+        ['E-mail', String(updated.email ?? '')],
+        ['Plano anterior', planLabel(previousPlan)],
+        ['Plano atual', planLabel(plan)],
+        ['Origem', 'painel admin (setPlan)'],
+      ])
+    }
+
     return sendData(res, toPublicUser(updated as unknown as UserRecord))
   }
 }

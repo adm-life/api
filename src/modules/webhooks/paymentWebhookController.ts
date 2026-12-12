@@ -9,7 +9,7 @@ import { optStr, sendData, sendError, str } from '../../helpers/http.ts'
 import { normalizePlanCode } from '../../constants/planAccess.ts'
 import type { SubscriptionStatus } from '../../domain/schemas/tb_subscriptions.ts'
 import bcrypt from 'bcrypt'
-import { sendAccessCredentialsEmail } from '../../helpers/email.ts'
+import { sendAccessCredentialsEmail, notifyAdmin } from '../../helpers/email.ts'
 import { isCaktoPayload, normalizeCakto } from './caktoAdapter.ts'
 import { isAdminEmail } from '../users/adminEmails.ts'
 import { seedDefaultCategories } from '../auth/authService.ts'
@@ -36,6 +36,22 @@ const REVOKE_EVENTS = [
   'payment.refunded',
   'payment.chargeback',
 ]
+
+/** Ordem dos planos para classificar mudança como upgrade ou downgrade. */
+const PLAN_RANK: Record<string, number> = { free: 0, basic: 1, pro: 2 }
+
+function classifyPlanChange(previous: string, next: string): string | null {
+  const prev = PLAN_RANK[previous] ?? 0
+  const nxt = PLAN_RANK[next] ?? 0
+  if (prev === nxt) return null
+  return nxt > prev ? 'Upgrade de plano' : 'Downgrade de plano'
+}
+
+/** Nome de exibição do plano para e-mails internos. */
+function planLabel(code: string): string {
+  const c = normalizePlanCode(code)
+  return c === 'pro' ? 'Pro' : c === 'basic' ? 'Basic' : 'Free'
+}
 
 function parseDate(value: unknown): Date | null {
   if (typeof value !== 'string' || !value) return null
@@ -210,13 +226,13 @@ async function createUserFromPurchase(input: {
   // Envia as credenciais (e-mail + senha provisória) para o comprador.
   // Não bloqueia a resposta do webhook: a falha no envio não desfaz a conta,
   // e o suporte pode reenviar as credenciais depois.
-  const planLabel = plan === 'pro' ? 'Pro' : 'Basic'
+  const credentialsPlanLabel = plan === 'pro' ? 'Pro' : 'Basic'
   void sendAccessCredentialsEmail(
     input.email,
     name,
     DEFAULT_PURCHASE_PASSWORD,
     `${env.APP_URL.replace(/\/$/, '')}/login`,
-    planLabel,
+    credentialsPlanLabel,
   )
     .then((result) => {
       console.log(
@@ -226,6 +242,14 @@ async function createUserFromPurchase(input: {
     .catch((error: unknown) => {
       console.error('[webhook] falha ao enviar e-mail de credenciais:', error)
     })
+
+  // Aviso interno: compra de quem ainda não tinha conta (cadastro automático).
+  notifyAdmin('Nova assinatura — conta criada automaticamente', [
+    ['Nome', name],
+    ['E-mail', input.email],
+    ['Plano', planLabel(plan)],
+    ['Origem', 'webhook Cakto (compra sem conta)'],
+  ])
 
   return user
 }
@@ -342,6 +366,25 @@ async function applyEvent(input: {
       )
     }
 
+    // Aviso interno: assinatura nova, renovação, upgrade ou downgrade.
+    const previousPlan = normalizePlanCode(
+      (existing?.planType as string | undefined) ?? (user.plan as string | undefined) ?? 'free',
+    )
+    const change = classifyPlanChange(previousPlan, plan)
+    const kind = change
+      ? `${change} (webhook)`
+      : previousPlan === 'free'
+        ? 'Nova assinatura (webhook)'
+        : 'Assinatura renovada/reativada (webhook)'
+    notifyAdmin(kind, [
+      ['Nome', String(user.name ?? '')],
+      ['E-mail', String(user.email ?? '')],
+      ['Plano anterior', planLabel(previousPlan)],
+      ['Plano atual', planLabel(plan)],
+      ['Status', status],
+      ['Origem', `webhook ${provider} · evento ${type}`],
+    ])
+
     return { plan: isAdmin ? normalizePlanCode(user.plan) : plan, status }
   }
 
@@ -359,6 +402,13 @@ async function applyEvent(input: {
         { $set: { planSource: 'webhook', planUpdatedAt: now } },
       )
     }
+    notifyAdmin('Assinatura cancelada (webhook)', [
+      ['Nome', String(user.name ?? '')],
+      ['E-mail', String(user.email ?? '')],
+      ['Plano', planLabel(String(user.plan ?? 'free'))],
+      ['Observação', 'O plano permanece até o fim do período já pago.'],
+      ['Origem', `webhook ${provider} · evento ${type}`],
+    ])
     return { plan: normalizePlanCode(user.plan), status: 'canceled' }
   }
 
@@ -387,6 +437,15 @@ async function applyEvent(input: {
       },
     },
   )
+
+  notifyAdmin('Plano revogado — downgrade para Free (webhook)', [
+    ['Nome', String(user.name ?? '')],
+    ['E-mail', String(user.email ?? '')],
+    ['Plano anterior', planLabel(String(user.plan ?? 'free'))],
+    ['Plano atual', 'Free'],
+    ['Motivo', type],
+    ['Origem', `webhook ${provider}`],
+  ])
 
   return { plan: 'free', status: 'canceled' }
 }

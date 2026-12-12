@@ -234,6 +234,50 @@ export async function sendEmailVerificationEmail(
 }
 
 /**
+ * Notificações internas para o e-mail do suporte/administração:
+ * cadastro, assinatura, upgrade/downgrade de plano e exclusão de conta.
+ * Envio fire-and-forget: nunca bloqueia nem derruba o fluxo chamador.
+ */
+const ADMIN_NOTIFY_EMAIL = SUPPORT_EMAIL
+
+function adminEventHtml(kind: string, fields: Array<[string, string]>): string {
+  const rows = fields
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:6px 12px;color:${MUTED};font-size:13px;border-bottom:1px solid #eef2f1">${escapeHtml(k)}</td><td style="padding:6px 12px;font-size:13px;border-bottom:1px solid #eef2f1"><strong>${escapeHtml(v)}</strong></td></tr>`,
+    )
+    .join('')
+  return brandedEmailHtml(`
+    <h1 style="font-size:20px;margin:0 0 12px">${escapeHtml(kind)}</h1>
+    <p style="margin:0 0 16px;color:#475569">Notificação interna do sistema.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">${rows}</table>
+  `)
+}
+
+export async function sendAdminEventEmail(
+  kind: string,
+  fields: Array<[string, string]>,
+): Promise<{ delivered: boolean }> {
+  const stamp = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+  return deliverHtml(
+    ADMIN_NOTIFY_EMAIL,
+    `Kalisto — ${kind}`,
+    adminEventHtml(kind, [...fields, ['Quando', stamp]]),
+    `[admin] ${kind}: e-mail não enviado (sem provedor configurado)`,
+  )
+}
+
+export function notifyAdmin(kind: string, fields: Array<[string, string]>): void {
+  sendAdminEventEmail(kind, fields)
+    .then((r) => {
+      if (!r.delivered) console.log(`[admin] ${kind}: e-mail não entregue (sem provedor)`)
+    })
+    .catch((e) =>
+      console.log(`[admin] ${kind}: falha ao enviar (${e instanceof Error ? e.message : e})`),
+    )
+}
+
+/**
  * Envia as credenciais de acesso de uma conta criada automaticamente
  * (compra aprovada no webhook). Nunca registra a senha em log.
  */

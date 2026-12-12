@@ -6,6 +6,7 @@ import tb_users from '../../domain/schemas/tb_users.ts'
 import tb_categories from '../../domain/schemas/tb_categories.ts'
 import {
   isEmailConfigured,
+  notifyAdmin,
   sendEmailVerificationEmail,
   sendPasswordResetEmail,
 } from '../../helpers/email.ts'
@@ -188,6 +189,14 @@ export default class AuthService {
 
     const user = created.toObject() as unknown as UserRecord
     await seedDefaultCategories(user.id)
+
+    // Aviso interno de cadastro (fire-and-forget; nunca derruba o fluxo).
+    notifyAdmin('Novo cadastro', [
+      ['Nome', user.name],
+      ['E-mail', user.email],
+      ['Plano', normalizePlanCode(user.plan)],
+      ['Origem', 'cadastro público'],
+    ])
 
     const verificationUrl = buildVerificationUrl(verificationToken)
     let verificationSent = false
