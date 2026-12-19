@@ -13,6 +13,8 @@ import IntegrationRouter from './modules/integrations/integrationRouter.ts'
 import ExportRouter from './modules/export/exportRouter.ts'
 import PaymentWebhookRouter from './modules/webhooks/paymentWebhookRouter.ts'
 import PlanRouter from './modules/plans/planRouter.ts'
+import SharedGoalRouter from './modules/goals/sharedGoalRouter.ts'
+import NotificationRouter from './modules/notifications/notificationRouter.ts'
 
 const router = express.Router()
 
@@ -33,6 +35,8 @@ router.use('/orders', OrderRouter)
 router.use('/integrations', IntegrationRouter)
 router.use('/plan', PlanRouter)
 router.use('/export', ExportRouter)
+router.use('/shared', SharedGoalRouter)
+router.use('/notifications', NotificationRouter)
 router.use('/webhooks/payments', PaymentWebhookRouter)
 
 export default router

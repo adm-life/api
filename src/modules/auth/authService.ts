@@ -13,6 +13,12 @@ import {
 import { normalizePlanCode } from '../../constants/planAccess.ts'
 import { isAdminEmail } from '../users/adminEmails.ts'
 
+export interface PublicDiagnosis {
+  cardDebt: boolean | null
+  savingGoal: boolean | null
+  financing: boolean | null
+}
+
 export interface PublicUser {
   id: string
   name: string
@@ -23,6 +29,12 @@ export interface PublicUser {
   plan: string
   emailVerified: boolean
   status: 'active' | 'inactive' | 'blocked'
+  onboardingCompleted: boolean
+  diagnosis: PublicDiagnosis
+  streakPaused: boolean
+  streakPrivate: boolean
+  streakFreezeWeek: string | null
+  weeklyEmailEnabled: boolean
 }
 
 /** Erro de acesso com código estável para o front decidir o que mostrar. */
@@ -54,6 +66,12 @@ interface UserRecord {
   plan?: string
   resetTokenHash: string | null
   resetTokenExpires: Date | null
+  onboardingCompleted?: boolean
+  diagnosis?: { cardDebt?: boolean | null; savingGoal?: boolean | null; financing?: boolean | null }
+  streakPaused?: boolean
+  streakPrivate?: boolean
+  streakFreezeWeek?: string | null
+  weeklyEmailEnabled?: boolean
 }
 
 const DEFAULT_CATEGORIES: Array<{
@@ -86,8 +104,15 @@ export function toPublicUser(user: {
   plan?: string
   emailVerified?: boolean
   status?: 'active' | 'inactive' | 'blocked'
+  onboardingCompleted?: boolean
+  diagnosis?: { cardDebt?: boolean | null; savingGoal?: boolean | null; financing?: boolean | null }
+  streakPaused?: boolean
+  streakPrivate?: boolean
+  streakFreezeWeek?: string | null
+  weeklyEmailEnabled?: boolean
 }): PublicUser {
   const type = user.type ?? user.role ?? 'user'
+  const diagnosis = user.diagnosis ?? {}
   return {
     id: user.id,
     name: user.name,
@@ -97,6 +122,17 @@ export function toPublicUser(user: {
     plan: normalizePlanCode(user.plan),
     emailVerified: user.emailVerified !== false,
     status: user.status === 'blocked' ? 'blocked' : user.status === 'inactive' ? 'inactive' : 'active',
+    // Contas antigas (sem o campo) não são forçadas ao onboarding; novas nascem com false explícito.
+    onboardingCompleted: user.onboardingCompleted !== false,
+    diagnosis: {
+      cardDebt: diagnosis.cardDebt ?? null,
+      savingGoal: diagnosis.savingGoal ?? null,
+      financing: diagnosis.financing ?? null,
+    },
+    streakPaused: user.streakPaused === true,
+    streakPrivate: user.streakPrivate !== false,
+    streakFreezeWeek: user.streakFreezeWeek ?? null,
+    weeklyEmailEnabled: user.weeklyEmailEnabled === true,
   }
 }
 

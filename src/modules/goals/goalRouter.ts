@@ -13,5 +13,9 @@ router.get('/', asyncHandler(GoalController.list))
 router.post('/', asyncHandler(GoalController.create))
 router.put('/:goalId', asyncHandler(GoalController.update))
 router.delete('/:goalId', asyncHandler(GoalController.remove))
+router.get('/:goalId/contributions', asyncHandler(GoalController.listContributions))
+router.post('/:goalId/contributions', asyncHandler(GoalController.addContribution))
+router.post('/:goalId/share', asyncHandler(GoalController.share))
+router.delete('/:goalId/share', asyncHandler(GoalController.unshare))
 
 export default router

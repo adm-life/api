@@ -83,20 +83,32 @@ Base: `/api/v1`
 | POST | `/auth/login` | Retorna `{ token, user }`; bloqueia conta não confirmada/inativa/bloqueada |
 | POST | `/auth/forgot-password` | Gera token de 1h e envia e-mail |
 | POST | `/auth/reset-password` | Redefine a senha |
-| GET | `/users/me` | Perfil autenticado |
+| GET | `/users/me` | Perfil autenticado (inclui onboarding, diagnóstico, preferências) |
 | PUT | `/users/me` | Atualiza nome |
 | PUT | `/users/me/password` | Troca a senha (só a nova: a sessão já autentica) |
+| PUT | `/users/me/onboarding` | Salva conclusão do onboarding e diagnóstico de 3 perguntas |
+| PUT | `/users/me/preferences` | Sequência leve (pausar/privada/congelar semana) e resumo semanal |
+| GET | `/users/me/streak` | Semanas em órbita calculadas sobre a atividade do usuário |
+| GET | `/users/me/privacy` | "O que você guarda sobre mim": contagens e o que (não) é armazenado |
+| GET | `/users/me/data` | Cópia completa dos dados em JSON (portabilidade, sem depender do plano) |
+| POST | `/users/me/demo` | Carrega dados de exemplo fictícios marcados com `isDemo` |
+| DELETE | `/users/me/demo` | Remove todos os dados de exemplo com um clique |
 | DELETE | `/users/me` | Remove a conta e os dados financeiros |
 | GET/POST | `/categories` | Lista/cria categorias (com grupo 50-30-20) |
 | PUT/DELETE | `/categories/:categoryId` | Atualiza/remove (bloqueia se estiver em uso) |
-| GET/POST | `/transactions` | Lista com filtros (`month`, `startDate`, `endDate`, `type`, `categoryId`, `status`, `search`) e cria |
-| PUT/DELETE | `/transactions/:transactionId` | Atualiza/remove |
+| GET/POST | `/transactions` | Lista com filtros (`month`, `startDate`, `endDate`, `type`, `categoryId`, `status`, `search`) e cria. `POST` com `installments > 1` gera as parcelas mensais futuras (primeira com o status escolhido, demais pendentes) |
+| PUT/DELETE | `/transactions/:transactionId` | Atualiza/remove. `DELETE ?group=1` remove todas as parcelas do mesmo parcelamento |
 | PATCH | `/transactions/:transactionId/status` | Alterna `paid`/`pending` |
 | POST | `/transactions/batch` | Importação em lote de até 1000 itens |
 | GET/POST | `/budgets` | Lista (opcional `?month=YYYY-MM`) e cria teto mensal ou recorrente |
 | PUT/DELETE | `/budgets/:budgetId` | Atualiza/remove |
-| GET/POST | `/goals` | Lista/cria metas |
-| PUT/DELETE | `/goals/:goalId` | Atualiza/remove (desvincula projetos) |
+| GET/POST | `/goals` | Lista/cria metas (com aporte sugerido, modelo reserva de emergência e token de compartilhamento) |
+| PUT/DELETE | `/goals/:goalId` | Atualiza/remove (desvincula projetos e remove aportes) |
+| GET/POST | `/goals/:goalId/contributions` | Histórico e registro de aportes (atualiza o valor guardado e conclui a meta) |
+| POST/DELETE | `/goals/:goalId/share` | Gera/revoga link público somente-leitura de acompanhamento |
+| GET | `/shared/goals/:token` | Público: mostra apenas nome, percentual, valor arrecadado e situação |
+| POST | `/notifications/weekly-cron` | Cron externo (segredo): envia o resumo semanal para quem ativou |
+| GET/POST | `/notifications/weekly-summary` | Prévia do resumo semanal / envio imediato para o próprio e-mail |
 | GET/POST | `/projects` | Lista (com tarefas) e cria projetos |
 | PUT/DELETE | `/projects/:projectId` | Atualiza/remove |
 | POST | `/projects/:projectId/tasks` | Cria tarefa |
@@ -135,6 +147,15 @@ Base: `/api/v1`
 | GET | `/integrations/holidays/:year` | BrasilAPI |
 
 Integrações usam cache em memória para não sobrecarregar as fontes públicas.
+
+### Resumo semanal por e-mail (opt-in)
+
+- `GET`/`POST /notifications/weekly-cron` envia o resumo para quem ativou `weeklyEmailEnabled`.
+  A autenticação aceita `Authorization: Bearer $CRON_SECRET` (formato do Vercel Cron), `x-webhook-secret`
+  ou `?secret=`/`{ "secret": ... }` com `PAYMENT_WEBHOOK_SECRET`. Sem segredo configurado, só funciona fora de produção.
+- O `vercel.json` agenda o cron semanalmente (segunda, 11h UTC). Em outro hospedador, agende a mesma chamada.
+- O envio é idempotente por usuário/semana (`lastWeeklySummaryWeek`): um retry não duplica e-mails já entregues.
+- `GET /notifications/weekly-summary` devolve a prévia; `POST /notifications/weekly-summary` envia agora para o próprio e-mail (usado em Configurações → Rituais).
 
 ## Planos e exportação
 
@@ -184,14 +205,17 @@ src/
   config/          env, CORS
   constants/       planAccess (free/basic/pro, recursos e defaults)
   domain/schemas/  tb_users, tb_categories, tb_transactions, tb_budgets,
-                   tb_goals, tb_projects, tb_tasks, tb_books, tb_videos,
-                   tb_plans, tb_products, tb_orders, tb_subscriptions,
-                   tb_webhookEvents
-  helpers/         http (respostas, validação), email (Resend/SMTP)
+                   tb_goals, tb_goalContributions, tb_projects, tb_tasks,
+                   tb_books, tb_videos, tb_plans, tb_products, tb_orders,
+                   tb_subscriptions, tb_webhookEvents
+  helpers/         http (respostas, validação), email (Resend/SMTP),
+                   installments (parcelas), streak (semanas em órbita),
+                   goals (aporte sugerido/cobertura)
   middleware/      JWT + status do usuário e requireAdmin
-  modules/         auth, users, categories, transactions, budgets, goals,
-                   projects, library, catalog, orders, integrations,
-                   plans, export, webhooks
+  modules/         auth, users, categories, transactions, budgets, goals
+                   (inclui compartilhamento público), projects, library,
+                   catalog, orders, integrations, plans, export, notifications,
+                   webhooks
   providers/       conexão Mongoose
   router.ts        monta /api/v1
   server.ts        app Express + listen local

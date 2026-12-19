@@ -8,6 +8,7 @@ export interface IProject {
   title: string
   description: string | null
   goalId: string | null
+  isDemo?: boolean
   createdAt: Date
   updatedAt: Date
 }
@@ -21,6 +22,7 @@ const tb_projects = mongoose.model<IProject>(
       title: { type: String, required: true, trim: true },
       description: { type: String, default: null },
       goalId: { type: String, default: null },
+      isDemo: { type: Boolean, default: false, index: true },
     },
     { timestamps: true },
   ),

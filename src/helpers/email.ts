@@ -207,6 +207,56 @@ export function buildAccessCredentialsEmailHtml(input: {
   `)
 }
 
+export function formatBrl(value: number): string {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+    Number.isFinite(value) ? value : 0,
+  )
+}
+
+export function buildWeeklySummaryEmailHtml(input: {
+  name: string
+  weekIncome: number
+  weekExpense: number
+  monthLabel: string
+  budgetAlert: { categoryName: string; percent: number; remaining: number } | null
+  daysLeftInMonth: number
+  appUrl: string
+}): string {
+  const dashboardUrl = `${input.appUrl.replace(/\/$/, '')}/`
+  const budgetLine = input.budgetAlert
+    ? `<p style="margin:0 0 12px;color:#475569">${escapeHtml(input.budgetAlert.categoryName)} está em <strong>${input.budgetAlert.percent.toFixed(0)}% do teto</strong>; ainda restam ${escapeHtml(formatBrl(input.budgetAlert.remaining))}.</p>`
+    : ''
+  return brandedEmailHtml(`
+    <h1 style="font-size:20px;margin:0 0 12px">Sua semana no Kalisto</h1>
+    <p style="margin:0 0 16px">Olá, ${escapeHtml(input.name)}.</p>
+    <p style="margin:0 0 12px;color:#475569">
+      Nesta semana entrou <strong>${escapeHtml(formatBrl(input.weekIncome))}</strong> e saiu
+      <strong>${escapeHtml(formatBrl(input.weekExpense))}</strong>.
+    </p>
+    ${budgetLine}
+    <p style="margin:0 0 16px;color:#475569">
+      ${input.daysLeftInMonth === 0 ? 'Hoje é o último dia de ' : `Faltam ${input.daysLeftInMonth} dia(s) de `}${escapeHtml(input.monthLabel)}.
+    </p>
+    <p style="margin:24px 0 16px">${actionButton(dashboardUrl, 'Abrir meu painel')}</p>
+    <p style="margin:0;color:${MUTED};font-size:13px">
+      Você recebe este resumo porque ativou o lembrete semanal nas configurações. Pode desligar quando quiser.
+    </p>
+  `)
+}
+
+export async function sendWeeklySummaryEmail(
+  to: string,
+  name: string,
+  input: Omit<Parameters<typeof buildWeeklySummaryEmailHtml>[0], 'name'>,
+): Promise<{ delivered: boolean }> {
+  return deliverHtml(
+    to,
+    'Sua semana no Kalisto',
+    buildWeeklySummaryEmailHtml({ ...input, name }),
+    `[resumo semanal] ${to}`,
+  )
+}
+
 export async function sendPasswordResetEmail(
   to: string,
   name: string,
