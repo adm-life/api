@@ -107,14 +107,14 @@ export default class ProjectController {
     if (title.length < 2) return sendError(res, 400, 'Informe o nome da tarefa.')
 
     const status = str(req.body['status']) || 'todo'
-    if (!['todo', 'doing', 'done'].includes(status)) return sendError(res, 400, 'Status inválido.')
+    if (!['todo', 'planned', 'doing', 'done'].includes(status)) return sendError(res, 400, 'Status inválido.')
 
     const position = num(req.body['position'])
     const created = await tb_tasks.create({
       userId,
       projectId,
       title,
-      status: status as 'todo' | 'doing' | 'done',
+      status: status as 'todo' | 'planned' | 'doing' | 'done',
       position: Number.isFinite(position) ? position : 0,
       dueDate: parseDate(req.body['dueDate']),
     })
@@ -137,7 +137,7 @@ export default class ProjectController {
     const title = str(req.body['title']) || String(found['title'] ?? '')
     const status = str(req.body['status']) || String(found['status'] ?? 'todo')
     if (title.length < 2) return sendError(res, 400, 'Informe o nome da tarefa.')
-    if (!['todo', 'doing', 'done'].includes(status)) return sendError(res, 400, 'Status inválido.')
+    if (!['todo', 'planned', 'doing', 'done'].includes(status)) return sendError(res, 400, 'Status inválido.')
 
     const position = num(req.body['position'])
     const hasDueDate = Object.prototype.hasOwnProperty.call(req.body, 'dueDate')

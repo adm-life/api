@@ -4,6 +4,7 @@ import tb_categories from '../../domain/schemas/tb_categories.ts'
 import tb_transactions from '../../domain/schemas/tb_transactions.ts'
 import tb_budgets from '../../domain/schemas/tb_budgets.ts'
 import tb_goals from '../../domain/schemas/tb_goals.ts'
+import tb_goalContributions from '../../domain/schemas/tb_goalContributions.ts'
 import tb_projects from '../../domain/schemas/tb_projects.ts'
 import tb_tasks from '../../domain/schemas/tb_tasks.ts'
 import tb_orders from '../../domain/schemas/tb_orders.ts'
@@ -14,6 +15,65 @@ import { normalizePlanCode } from '../../constants/planAccess.ts'
 
 interface TaskLike {
   projectId: string
+}
+
+/** Monta a cópia completa dos dados do usuário (sem checar plano). */
+export async function buildUserDataBundle(userId: string) {
+  const [user, categories, transactions, budgets, goals, goalContributions, projects, tasks, orders, subscription] =
+    await Promise.all([
+      tb_users.findOne({ id: userId }).lean(),
+      tb_categories.find({ userId }).sort({ name: 1 }).lean(),
+      tb_transactions.find({ userId }).sort({ date: 1, createdAt: 1 }).lean(),
+      tb_budgets.find({ userId }).sort({ createdAt: 1 }).lean(),
+      tb_goals.find({ userId }).sort({ createdAt: 1 }).lean(),
+      tb_goalContributions.find({ userId }).sort({ date: 1, createdAt: 1 }).lean(),
+      tb_projects.find({ userId }).sort({ createdAt: 1 }).lean(),
+      tb_tasks.find({ userId }).sort({ status: 1, position: 1, createdAt: 1 }).lean(),
+      tb_orders.find({ userId }).sort({ createdAt: 1 }).lean(),
+      tb_subscriptions.findOne({ userId }).sort({ createdAt: -1 }).lean(),
+    ])
+
+  if (!user) return null
+
+  const tasksByProject = new Map<string, unknown[]>()
+  for (const task of tasks as unknown as TaskLike[]) {
+    const list = tasksByProject.get(task.projectId) ?? []
+    list.push(task)
+    tasksByProject.set(task.projectId, list)
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      type: user.type ?? user.role ?? 'user',
+      role: user.type ?? user.role ?? 'user',
+      plan: normalizePlanCode(user.plan),
+      createdAt: user.createdAt,
+    },
+    categories,
+    transactions,
+    budgets,
+    goals,
+    goalContributions,
+    projects: (projects as unknown as Array<{ id: string }>).map((project) => ({
+      ...project,
+      tasks: tasksByProject.get(project.id) ?? [],
+    })),
+    orders,
+    subscription: subscription
+      ? {
+          provider: subscription.provider,
+          planType: normalizePlanCode(subscription.planType),
+          status: subscription.status,
+          currentPeriodStart: subscription.currentPeriodStart,
+          currentPeriodEnd: subscription.currentPeriodEnd,
+          cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        }
+      : null,
+  }
 }
 
 export default class ExportController {
@@ -52,58 +112,8 @@ export default class ExportController {
       return sendError(res, 403, 'A exportação completa está disponível nos planos Basic e Pro.')
     }
 
-    const [user, categories, transactions, budgets, goals, projects, tasks, orders, subscription] =
-      await Promise.all([
-        tb_users.findOne({ id: userId }).lean(),
-        tb_categories.find({ userId }).sort({ name: 1 }).lean(),
-        tb_transactions.find({ userId }).sort({ date: 1, createdAt: 1 }).lean(),
-        tb_budgets.find({ userId }).sort({ createdAt: 1 }).lean(),
-        tb_goals.find({ userId }).sort({ createdAt: 1 }).lean(),
-        tb_projects.find({ userId }).sort({ createdAt: 1 }).lean(),
-        tb_tasks.find({ userId }).sort({ status: 1, position: 1, createdAt: 1 }).lean(),
-        tb_orders.find({ userId }).sort({ createdAt: 1 }).lean(),
-        tb_subscriptions.findOne({ userId }).sort({ createdAt: -1 }).lean(),
-      ])
-
-    if (!user) return sendError(res, 404, 'Usuário não encontrado.')
-
-    const tasksByProject = new Map<string, unknown[]>()
-    for (const task of tasks as unknown as TaskLike[]) {
-      const list = tasksByProject.get(task.projectId) ?? []
-      list.push(task)
-      tasksByProject.set(task.projectId, list)
-    }
-
-    return sendData(res, {
-      generatedAt: new Date().toISOString(),
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        type: user.type ?? user.role ?? 'user',
-        role: user.type ?? user.role ?? 'user',
-        plan: normalizePlanCode(user.plan),
-        createdAt: user.createdAt,
-      },
-      categories,
-      transactions,
-      budgets,
-      goals,
-      projects: (projects as unknown as Array<{ id: string }>).map((project) => ({
-        ...project,
-        tasks: tasksByProject.get(project.id) ?? [],
-      })),
-      orders,
-      subscription: subscription
-        ? {
-            provider: subscription.provider,
-            planType: normalizePlanCode(subscription.planType),
-            status: subscription.status,
-            currentPeriodStart: subscription.currentPeriodStart,
-            currentPeriodEnd: subscription.currentPeriodEnd,
-            cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-          }
-        : null,
-    })
+    const bundle = await buildUserDataBundle(userId)
+    if (!bundle) return sendError(res, 404, 'Usuário não encontrado.')
+    return sendData(res, bundle)
   }
 }

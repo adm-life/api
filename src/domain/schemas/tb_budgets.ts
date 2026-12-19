@@ -10,6 +10,7 @@ export interface IBudget {
   /** "YYYY-MM" para um mês específico; null = teto recorrente em todos os meses. */
   month: string | null
   limitAmount: number
+  isDemo?: boolean
   createdAt: Date
   updatedAt: Date
 }
@@ -24,6 +25,7 @@ const tb_budgets = mongoose.model<IBudget>(
       categoryName: { type: String, required: true },
       month: { type: String, default: null },
       limitAmount: { type: Number, required: true, min: 0.01 },
+      isDemo: { type: Boolean, default: false, index: true },
     },
     { timestamps: true },
   ),

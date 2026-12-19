@@ -7,9 +7,10 @@ export interface ITask {
   userId: string
   projectId: string
   title: string
-  status: 'todo' | 'doing' | 'done'
+  status: 'todo' | 'planned' | 'doing' | 'done'
   position: number
   dueDate: Date | null
+  isDemo?: boolean
   createdAt: Date
   updatedAt: Date
 }
@@ -22,9 +23,10 @@ const tb_tasks = mongoose.model<ITask>(
       userId: { type: String, required: true, index: true },
       projectId: { type: String, required: true, index: true },
       title: { type: String, required: true, trim: true },
-      status: { type: String, enum: ['todo', 'doing', 'done'], default: 'todo' },
+      status: { type: String, enum: ['todo', 'planned', 'doing', 'done'], default: 'todo' },
       position: { type: Number, default: 0 },
       dueDate: { type: Date, default: null },
+      isDemo: { type: Boolean, default: false, index: true },
     },
     { timestamps: true },
   ),

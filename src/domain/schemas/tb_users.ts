@@ -4,6 +4,12 @@ import { v4 as uuidv4 } from 'uuid'
 
 export type UserStatus = 'active' | 'inactive' | 'blocked'
 
+export interface IDiagnosis {
+  cardDebt: boolean | null
+  savingGoal: boolean | null
+  financing: boolean | null
+}
+
 export interface IUser {
   id: string
   name: string
@@ -23,6 +29,17 @@ export interface IUser {
   planUpdatedAt: Date | null
   resetTokenHash: string | null
   resetTokenExpires: Date | null
+  /** Onboarding guiado e diagnóstico de 3 perguntas. */
+  onboardingCompleted: boolean
+  diagnosis: IDiagnosis
+  /** Sequência leve: configurações (privada por padrão, pausável). */
+  streakPaused: boolean
+  streakPrivate: boolean
+  streakFreezeWeek: string | null
+  /** Resumo semanal por e-mail (opt-in). */
+  weeklyEmailEnabled: boolean
+  /** Semana (YYYY-MM-DD da segunda) do último resumo entregue, para idempotência do cron. */
+  lastWeeklySummaryWeek: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -50,6 +67,17 @@ const tb_users = mongoose.model<IUser>(
       planUpdatedAt: { type: Date, default: null },
       resetTokenHash: { type: String, default: null },
       resetTokenExpires: { type: Date, default: null },
+      onboardingCompleted: { type: Boolean, default: false },
+      diagnosis: {
+        cardDebt: { type: Boolean, default: null },
+        savingGoal: { type: Boolean, default: null },
+        financing: { type: Boolean, default: null },
+      },
+      streakPaused: { type: Boolean, default: false },
+      streakPrivate: { type: Boolean, default: true },
+      streakFreezeWeek: { type: String, default: null },
+      weeklyEmailEnabled: { type: Boolean, default: false },
+      lastWeeklySummaryWeek: { type: String, default: null },
     },
     { timestamps: true },
   ),

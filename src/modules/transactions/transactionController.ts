@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express'
+import { v4 as uuidv4 } from 'uuid'
 import tb_categories from '../../domain/schemas/tb_categories.ts'
 import tb_transactions from '../../domain/schemas/tb_transactions.ts'
+import { splitInstallments } from '../../helpers/installments.ts'
 import {
   authUserId,
   isMonth,
@@ -123,8 +125,37 @@ export default class TransactionController {
     const userId = authUserId(req)
     if (!userId) return sendError(res, 401, 'Sessão inválida.')
 
-    const { input, error } = await validateInput(userId, req.body as Record<string, unknown>)
+    const body = req.body as Record<string, unknown>
+    const { input, error } = await validateInput(userId, body)
     if (!input) return sendError(res, 400, error ?? 'Dados inválidos.')
+
+    const rawInstallments = num(body['installments'])
+    const installments = Number.isFinite(rawInstallments) ? Math.floor(rawInstallments) : 1
+    if (installments > 60) {
+      return sendError(res, 400, 'O parcelamento aceita no máximo 60 parcelas.')
+    }
+
+    if (installments > 1) {
+      const plan = splitInstallments(input.amount, installments, input.date)
+      if (plan.some((item) => item.amount < 0.01)) {
+        return sendError(res, 400, 'O valor é pequeno demais para tantas parcelas.')
+      }
+      const groupId = uuidv4()
+      const docs = plan.map((item, position) => ({
+        ...input,
+        userId,
+        amount: item.amount,
+        date: item.date,
+        // A primeira parcela segue o status escolhido; as futuras ficam pendentes.
+        status: position === 0 ? input.status : ('pending' as const),
+        installmentGroupId: groupId,
+        installmentIndex: item.index,
+        installmentTotal: item.total,
+      }))
+      const created = await tb_transactions.insertMany(docs)
+      const first = created[0]?.toObject() ?? docs[0]
+      return sendData(res, { ...first, installmentsCreated: created.length }, 201)
+    }
 
     const created = await tb_transactions.create({ ...input, userId })
     return sendData(res, created.toObject(), 201)
@@ -204,6 +235,16 @@ export default class TransactionController {
     const transactionId = str(req.params['transactionId'])
     const removed = await tb_transactions.findOneAndDelete({ id: transactionId, userId }).lean()
     if (!removed) return sendError(res, 404, 'Lançamento não encontrado.')
+
+    // Opcionalmente remove todas as parcelas do mesmo grupo de uma vez.
+    if (str(req.query['group']) === '1' && removed.installmentGroupId) {
+      await tb_transactions.deleteMany({
+        userId,
+        installmentGroupId: removed.installmentGroupId,
+        id: { $ne: removed.id },
+      })
+      return sendData(res, { message: 'Lançamento e parcelas removidos.' })
+    }
 
     return sendData(res, { message: 'Lançamento removido.' })
   }

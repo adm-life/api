@@ -15,6 +15,12 @@ export interface ITransaction {
   kind: 'fixed' | 'variable'
   status: 'paid' | 'pending'
   notes: string | null
+  /** Compra parcelada: agrupa as parcelas geradas. */
+  installmentGroupId: string | null
+  installmentIndex: number | null
+  installmentTotal: number | null
+  /** Dados fictícios do modo exemplo (removíveis com um clique). */
+  isDemo: boolean
   createdAt: Date
   updatedAt: Date
 }
@@ -35,6 +41,10 @@ const tb_transactions = mongoose.model<ITransaction>(
       kind: { type: String, enum: ['fixed', 'variable'], default: 'variable' },
       status: { type: String, enum: ['paid', 'pending'], default: 'pending', index: true },
       notes: { type: String, default: null },
+      installmentGroupId: { type: String, default: null, index: true },
+      installmentIndex: { type: Number, default: null },
+      installmentTotal: { type: Number, default: null },
+      isDemo: { type: Boolean, default: false, index: true },
     },
     { timestamps: true },
   ),

@@ -29,6 +29,8 @@ export const env = {
   // ou campo `secret` no corpo, como a Cakto envia).
   PAYMENT_WEBHOOK_SECRET:
     process.env['PAYMENT_WEBHOOK_SECRET'] || process.env['WEBHOOK_CAKTO_PASS'] || '',
+  // Segredo do Vercel Cron (Authorization: Bearer <CRON_SECRET>) para o resumo semanal.
+  CRON_SECRET: process.env['CRON_SECRET'] || '',
 
   // IDs dos produtos da Cakto que dão direito a cada plano (opcional).
   // Sem eles, o plano é reconhecido pelo nome do produto/oferta.
